@@ -190,6 +190,9 @@ export function Landing({ brand, cards, logged, go, login, start }: Props) {
     let distance = 0;
     let previous = -1;
     let prepared = false;
+    let previewActive = false;
+    let native = false;
+    const motion = window.matchMedia("(prefers-reduced-motion: reduce)");
 
     const update = () => {
       frame = 0;
@@ -203,21 +206,33 @@ export function Landing({ brand, cards, logged, go, login, start }: Props) {
         prepareSample(true);
       }
       if (p === previous) return;
+      previous = p;
+      const showingPreview = p > 0.55;
+      if (showingPreview !== previewActive) {
+        previewActive = showingPreview;
+        reveal(showingPreview);
+      }
+      // The CSS view timeline owns all visual updates in supporting browsers.
+      // JS only needs to switch interactivity and fetch the preview once.
+      if (native || !distance) return;
       const ramp = (a: number, b: number) =>
         Math.min(1, Math.max(0, (p - a) / (b - a)));
       el.style.setProperty("--fly", String(ramp(0, 0.53)));
       el.style.setProperty("--fade", String(ramp(0.05, 0.48)));
       el.style.setProperty("--rise", String(ramp(0.25, 0.92)));
       meter.current!.style.setProperty("--progress", String(p));
-      const showingPreview = p > 0.55;
-      if (showingPreview !== previous > 0.55) reveal(showingPreview);
-      previous = p;
     };
     const schedule = () => {
-      if (!frame) frame = requestAnimationFrame(update);
+      if (native) update();
+      else if (!frame) frame = requestAnimationFrame(update);
     };
     const measure = () => {
       const short = window.matchMedia("(max-height: 559px)").matches;
+      cancelAnimationFrame(frame);
+      frame = 0;
+      previous = -1;
+      native =
+        getComputedStyle(el).getPropertyValue("--ff-native").trim() === "1";
       setCompact(short);
       distance = short
         ? 0
@@ -227,10 +242,12 @@ export function Landing({ brand, cards, logged, go, login, start }: Props) {
     measure();
     window.addEventListener("scroll", schedule, { passive: true });
     window.addEventListener("resize", measure);
+    motion.addEventListener("change", measure);
     return () => {
       cancelAnimationFrame(frame);
       window.removeEventListener("scroll", schedule);
       window.removeEventListener("resize", measure);
+      motion.removeEventListener("change", measure);
     };
   }, []);
   const jump = (id: string) => {
@@ -268,7 +285,6 @@ export function Landing({ brand, cards, logged, go, login, start }: Props) {
           <div className="ff-world" />
           <Launch />
           <div className="ff-glow" />
-          <div className="ff-grain" />
           <nav className="ff-nav" aria-label="Main">
             {brand}
             <div className="ff-navlinks">{navigation}</div>
