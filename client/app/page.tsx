@@ -10,38 +10,27 @@ import {
 import {
   ArrowRight,
   ArrowUpRight,
-  Box,
   Boxes,
-  Check,
-  ChevronRight,
-  Clock3,
   Copy,
   Database,
   FileCode2,
   Folder,
-  GitFork,
   History,
-  KeyRound,
-  Layers,
   LayoutGrid,
   LogOut,
   Moon,
   PenLine,
   Plus,
-  RefreshCw,
   Search,
   ShoppingBag,
-  Shuffle,
   Sun,
   Table2,
   Trash2,
   Users,
   X,
-  Link2,
 } from "lucide-react";
 import {
   api,
-  colors,
   Doc,
   load,
   makeStore,
@@ -53,6 +42,7 @@ import {
   templates,
 } from "./model";
 import { Share, Invitations } from "./collaboration";
+import { Landing, Mark } from "./landing";
 import Editor from "./editor";
 
 export default function Page() {
@@ -80,9 +70,10 @@ function App() {
   const [route, routeTo] = useState("home"),
     [modal, setModal] = useState(""),
     [error, fail] = useState(""),
-    [dark, theme] = useState(false),
+    [dark, theme] = useState(true),
     [busy, wait] = useState(false),
     [selected, pick] = useState<Project>(),
+    [scope, setScope] = useState("All"),
     [search, filter] = useState(""),
     [session, reset] = useState(0);
   const dirty = useRef(false);
@@ -123,6 +114,7 @@ function App() {
     routeTo(page);
     fail("");
     filter("");
+    setScope("All");
     window.scrollTo(0, 0);
   }
   useEffect(() => {
@@ -151,7 +143,7 @@ function App() {
         notify(error.message);
       });
     } else sync();
-    theme(localStorage.theme === "dark");
+    theme(localStorage.theme !== "light");
     window.addEventListener("hashchange", sync);
     window.addEventListener("beforeunload", before);
     return () => {
@@ -216,6 +208,12 @@ function App() {
     logged = !!user.data;
   const auth = modal === "login" || modal === "register";
   const list = projects.data?.projects ?? [];
+  const filtered = list.filter(
+    (p) =>
+      p.name.toLowerCase().includes(search.toLowerCase()) &&
+      (scope === "All" ||
+        (scope === "Owned" ? p.role === "owner" : p.role !== "owner")),
+  );
   function invalidate() {
     cache.invalidateQueries({ queryKey: ["projects"] });
     cache.invalidateQueries({ queryKey: ["history"] });
@@ -294,7 +292,7 @@ function App() {
   );
   const brand = (
     <button className="brand" onClick={() => navigate("home")}>
-      <Layers />
+      <Mark />
       FixtureForge
     </button>
   );
@@ -308,7 +306,7 @@ function App() {
             className="template"
             onClick={() => open(newDoc(i))}
           >
-            <span style={{ color: colors[i] }}>
+            <span>
               <Icon />
             </span>
             <ArrowUpRight className="corner" />
@@ -324,7 +322,7 @@ function App() {
   );
   return (
     <>
-      {!editor && (
+      {!editor && ["templates", "history", "projects"].includes(route) && (
         <header>
           <nav>
             {brand}
@@ -424,6 +422,7 @@ function App() {
         />
       ) : route === "templates" ? (
         <main className="wrap">
+          <div className="ff-label">Library</div>
           <h1>Templates</h1>
           <p>Start with a connected schema. Every field is editable.</p>
           {cards}
@@ -447,7 +446,10 @@ function App() {
           ) : route === "projects" ? (
             <>
               <div className="row">
-                <h1>My projects</h1>
+                <div>
+                  <div className="ff-label">Workspace</div>
+                  <h1>My projects</h1>
+                </div>
                 <div className="spacer" />
                 <button className="btn" onClick={() => navigate("templates")}>
                   <LayoutGrid />
@@ -474,88 +476,119 @@ function App() {
                   </div>
                 ))}
               </div>
-              <label className="search">
-                <Search />
-                <input
-                  placeholder="Search projects"
-                  value={search}
-                  onChange={(e) => filter(e.target.value)}
-                />
-              </label>
+              <div className="libraryTools">
+                <div className="scopes">
+                  {["All", "Owned", "Shared"].map((s) => (
+                    <button
+                      key={s}
+                      aria-pressed={scope === s}
+                      onClick={() => setScope(s)}
+                    >
+                      {s}
+                    </button>
+                  ))}
+                </div>
+                <label className="search">
+                  <Search />
+                  <input
+                    placeholder="Search projects"
+                    value={search}
+                    onChange={(e) => filter(e.target.value)}
+                  />
+                </label>
+              </div>
               {projects.error?.message}
+              {!filtered.length && list.length > 0 && (
+                <div className="empty">
+                  <Search />
+                  <h2>No matching projects</h2>
+                  <button
+                    className="btn"
+                    onClick={() => {
+                      filter("");
+                      setScope("All");
+                    }}
+                  >
+                    Clear filters
+                  </button>
+                </div>
+              )}
               {projects.isPending
                 ? "Loading…"
-                : list
-                    .filter((p) =>
-                      p.name.toLowerCase().includes(search.toLowerCase()),
-                    )
-                    .map((p) => (
-                      <div className="entry" key={p.id}>
-                        <button
-                          className="grow"
-                          onClick={() => task(() => loadSaved(p.id))}
-                        >
-                          <Table2 />
-                          <div>
-                            <b>{p.name}</b>
-                            <small>
-                              {roleLabel(p.role)} · {p.description} {p.tables}{" "}
-                              tables · {new Date(p.updatedAt).toLocaleString()}
-                            </small>
-                          </div>
-                        </button>
-                        {p.role === "owner" && (
-                          <>
-                            <button
-                              className="btn"
-                              title="Add Collaborator"
-                              onClick={() => share(p)}
-                            >
-                              <Users /> Add Collaborator
-                            </button>
-                            <button
-                              className="icon"
-                              title="Rename"
-                              onClick={() => {
-                                pick(p);
-                                show("rename");
-                              }}
-                            >
-                              <PenLine />
-                            </button>
-                            <button
-                              className="icon"
-                              title="Duplicate"
-                              onClick={() =>
-                                task(async () => {
-                                  await api(
-                                    "projects/" + p.id + "/duplicate",
-                                    "POST",
-                                    {},
-                                  );
-                                  invalidate();
-                                })
-                              }
-                            >
-                              <Copy />
-                            </button>
-                            <button
-                              className="icon danger"
-                              title="Delete"
-                              onClick={() => {
-                                pick(p);
-                                show("delete");
-                              }}
-                            >
-                              <Trash2 />
-                            </button>
-                          </>
-                        )}
-                      </div>
-                    ))}
+                : filtered.map((p) => (
+                    <div className="entry projectRow" key={p.id}>
+                      <button
+                        className="grow"
+                        onClick={() => task(() => loadSaved(p.id))}
+                      >
+                        <Table2 />
+                        <div>
+                          <b>{p.name}</b>
+                          <small>
+                            {roleLabel(p.role)} · {p.description} {p.tables}{" "}
+                            tables · {new Date(p.updatedAt).toLocaleString()}
+                          </small>
+                        </div>
+                      </button>
+                      {p.role === "owner" && (
+                        <>
+                          <button
+                            className="btn"
+                            title="Add Collaborator"
+                            onClick={() => share(p)}
+                          >
+                            <Users /> Add Collaborator
+                          </button>
+                          <button
+                            className="icon"
+                            title="Rename"
+                            onClick={() => {
+                              pick(p);
+                              show("rename");
+                            }}
+                          >
+                            <PenLine />
+                          </button>
+                          <button
+                            className="icon"
+                            title="Duplicate"
+                            onClick={() =>
+                              task(async () => {
+                                await api(
+                                  "projects/" + p.id + "/duplicate",
+                                  "POST",
+                                  {},
+                                );
+                                invalidate();
+                              })
+                            }
+                          >
+                            <Copy />
+                          </button>
+                          <button
+                            className="icon danger"
+                            title="Delete"
+                            onClick={() => {
+                              pick(p);
+                              show("delete");
+                            }}
+                          >
+                            <Trash2 />
+                          </button>
+                        </>
+                      )}
+                    </div>
+                  ))}
               {!list.length && !projects.isPending && (
                 <div className="empty">
+                  <div className="emptyMark">
+                    <Database />
+                  </div>
                   <h2>Start your first project</h2>
+                  <p>
+                    Build from scratch, import a schema or ask Gemini to draft
+                    one.
+                  </p>
                   <button className="primary" onClick={() => open(newDoc(-1))}>
                     Create schema
                   </button>
@@ -564,6 +597,7 @@ function App() {
             </>
           ) : (
             <>
+              <div className="ff-label">Workspace</div>
               <h1>Generation history</h1>
               <p>
                 Reopen a snapshot with its original seed. The latest 100 runs
@@ -608,101 +642,14 @@ function App() {
           )}
         </main>
       ) : (
-        <main className="landing">
-          <section className="hero">
-            <div className="copy">
-              <div className="kicker">
-                <span />
-                RELATIONAL DATA GENERATOR
-              </div>
-              <h1>
-                Mock data that
-                <br />
-                <em>fits together.</em>
-              </h1>
-              <p>
-                Design your schema, connect tables and generate realistic test
-                data with valid relationships.
-              </p>
-              <div className="row">
-                <button className="primary" onClick={() => open(newDoc(0))}>
-                  Try playground <ArrowRight />
-                </button>
-                <button className="btn" onClick={() => navigate("templates")}>
-                  <LayoutGrid /> Templates
-                </button>
-              </div>
-              <small>
-                <Check /> No sign-up required
-              </small>
-            </div>
-            <Demo start={() => open(newDoc(0))} />
-          </section>
-          <div className="band">
-            <span>
-              <GitFork />
-              Valid foreign keys
-            </span>
-            <span>
-              <Shuffle />
-              Reproducible seeds
-            </span>
-            <span>
-              <FileCode2 />
-              SQL, JSON & CSV
-            </span>
-          </div>
-          <section className="section">
-            <div className="kicker">QUICK START</div>
-            <h2>Start with a template</h2>
-            {cards}
-          </section>
-          <section className="section">
-            <h2>From schema to seed data</h2>
-            <div className="steps">
-              <div>
-                <b>01 / Design</b>
-                <p>
-                  Drag tables into place, choose generators and link foreign
-                  keys.
-                </p>
-              </div>
-              <div>
-                <b>02 / Generate</b>
-                <p>
-                  Set row counts and a seed. Preview the first 20 rows of every
-                  table.
-                </p>
-              </div>
-              <div>
-                <b>03 / Export</b>
-                <p>
-                  Download a PostgreSQL script, a JSON dataset or a CSV for one
-                  table.
-                </p>
-              </div>
-            </div>
-            <details>
-              <summary>What can I generate?</summary>Names, emails, cities,
-              products, SKUs, dates, decimals, UUIDs, enums and more. Use the
-              editor to set ranges, uniqueness and null rates.
-            </details>
-            <details>
-              <summary>How much data can I generate?</summary>Up to 150 tables,
-              128 columns per table, 10,000 total rows and 80,000 cells per run.
-              Downloads are limited to 4 MB.
-            </details>
-            <details>
-              <summary>Where is my data stored?</summary>Guest projects stay in
-              this tab. Saving a project stores its schema and generation
-              history. Generated records are recreated from the seed.
-            </details>
-          </section>
-          <footer>
-            {brand}
-            <span>FixtureForge · Relational test data</span>
-          </footer>
-        </main>
+        <Landing
+          brand={brand}
+          cards={cards}
+          logged={logged}
+          login={() => show("login")}
+          go={navigate}
+          start={(i, seed = 42) => open({ ...newDoc(i), seed })}
+        />
       )}
       {modal && (
         <div
@@ -720,6 +667,11 @@ function App() {
             >
               <X />
             </button>
+            {(auth || modal === "verify") && (
+              <div className="authMark">
+                <Mark /> FixtureForge
+              </div>
+            )}
             <h2>
               {
                 {
@@ -903,67 +855,5 @@ function App() {
         </div>
       )}
     </>
-  );
-}
-function Demo({ start }: { start: () => void }) {
-  const [i, set] = useState(0);
-  const id = ["1042", "2016", "3081"][i];
-  return (
-    <div className="demo dots">
-      <div className="demoTop">
-        <span />
-        <span />
-        <span />
-        <code>commerce.schema</code>
-        <Box />
-      </div>
-      <div className="diagram">
-        <svg viewBox="0 0 500 300" preserveAspectRatio="none">
-          <path
-            d="M206 85H242Q252 85 252 95V159Q252 169 262 169H298"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2"
-          />
-          <circle cx="206" cy="85" r="5" />
-          <circle cx="298" cy="169" r="5" />
-        </svg>
-        {[
-          [
-            ["id", id],
-            ["name", ["Mia Chen", "Dev Shah", "Ava Roy"][i]],
-            ["city", ["London", "Mumbai", "Paris"][i]],
-          ],
-          [
-            ["id", String(6381 + i)],
-            ["customer_id", id],
-            ["total", ["$249.00", "$86.50", "$124.00"][i]],
-            ["status", "paid"],
-          ],
-        ].map((fields, j) => (
-          <div className={"mini m" + j} key={j}>
-            <b>
-              <Table2 />
-              {j ? "orders" : "customers"}
-            </b>
-            {fields.map(([k, v], n) => (
-              <div className={n === j ? "lit" : ""} key={k}>
-                {n === 0 ? <KeyRound /> : n === j ? <Link2 /> : null}
-                {k}
-                <strong>{v}</strong>
-              </div>
-            ))}
-          </div>
-        ))}
-      </div>
-      <div className="demoFoot">
-        <button onClick={() => set((i + 1) % 3)}>
-          <RefreshCw /> Shuffle sample
-        </button>
-        <button onClick={start}>
-          Open editor <ChevronRight />
-        </button>
-      </div>
-    </div>
   );
 }

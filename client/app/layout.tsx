@@ -1,4 +1,6 @@
 import "./style.css";
+import "./orbit.css";
+import "./workspace.css";
 export const metadata = {
   title: "FixtureForge — Relational test data",
   description:
@@ -6,7 +8,7 @@ export const metadata = {
 };
 export default function Layout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en">
+    <html lang="en" className="dark">
       <body>{children}</body>
     </html>
   );

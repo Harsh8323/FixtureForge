@@ -72,7 +72,7 @@ export type Doc = {
   seed: number;
 };
 export const pk = { id: "pk", name: "id", kind: "Sequence" };
-export const colors = ["#7456e6", "#14896f", "#d67e21", "#3775db", "#cf508f"];
+export const colors = ["#eb785a", "#409e91", "#d79841", "#678dd4", "#cf6790"];
 function table(
   name: string,
   x: number,

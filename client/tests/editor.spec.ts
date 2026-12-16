@@ -51,6 +51,9 @@ test("all starter schemas generate", async ({ page }) => {
     await expect(page.getByText("Dataset generated")).toBeVisible();
     await page.getByTitle("Close preview").click();
     await page.getByTitle("Back", { exact: true }).click();
-    await page.locator(".links button").nth(1).click();
+    await page
+      .getByRole("navigation")
+      .getByText("Templates", { exact: true })
+      .click();
   }
 });

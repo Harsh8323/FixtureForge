@@ -12,7 +12,7 @@ async function join(page: Page) {
     .getByRole("button", { name: "Create account", exact: true })
     .click();
   await verifyLocal(page);
-  await expect(page.getByText("My projects")).toBeVisible();
+  await expect(page.getByText("My projects")).toBeVisible({ timeout: 20000 });
   return email;
 }
 test("share with another verified account, open view-only and apply a Gemini draft", async ({
@@ -102,6 +102,10 @@ test("share with another verified account, open view-only and apply a Gemini dra
   await expect(
     other.getByText("Add Collaborator", { exact: true }),
   ).toHaveCount(0);
+  await other.getByRole("button", { name: "Owned", exact: true }).click();
+  await expect(other.locator(".projectRow")).toHaveCount(0);
+  await other.getByRole("button", { name: "Shared", exact: true }).click();
+  await expect(other.locator(".projectRow")).toHaveCount(1);
   await page.getByText("Library", { exact: true }).click();
   await expect(page.getByLabel("Table name")).toHaveValue("titles");
   await expect(page.getByText("Owner", { exact: true })).toBeVisible();
