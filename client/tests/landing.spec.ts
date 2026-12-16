@@ -56,3 +56,45 @@ test("native wheel scrolling reveals the preview and restores the hero", async (
   await page.setViewportSize({ width: 1280, height: 800 });
   await expect(preview).toHaveAttribute("inert", "");
 });
+
+test("hero tracks partial scroll, reverses and respects motion changes", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1350, height: 850 });
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await page.goto("/");
+  const track = page.locator(".ff-track");
+  const preview = page.locator(".ff-reveal");
+  const opacity = () =>
+    preview.evaluate((el) => Number(getComputedStyle(el).opacity));
+  const scroll = (fraction: number) =>
+    track.evaluate((el, p) => {
+      const range = el.clientHeight - el.firstElementChild!.clientHeight;
+      window.scrollTo({ top: range * p, behavior: "instant" });
+    }, fraction);
+
+  await scroll(0.585);
+  await expect.poll(opacity).toBeCloseTo(0.5, 1);
+  await expect(preview).not.toHaveAttribute("inert", "");
+  const supported = await page.evaluate(
+    () =>
+      CSS.supports("view-timeline-name: --launch") &&
+      CSS.supports("animation-timeline: --launch") &&
+      CSS.supports("animation-range: contain 0% contain 100%"),
+  );
+  if (supported) {
+    // Animation progress must not trigger inherited CSS rewrites on every frame.
+    await expect(track).not.toHaveAttribute("style", /--(rise|fly|fade)/);
+  }
+
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await expect(preview).toHaveCSS("transform", "none");
+  await expect.poll(opacity).toBeCloseTo(0.5, 1);
+  await scroll(1);
+  await expect.poll(opacity).toBe(1);
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await scroll(0);
+  await expect.poll(opacity).toBe(0);
+  await expect(preview).toHaveAttribute("inert", "");
+  await expect(page.locator(".ff-message")).toHaveCSS("opacity", "1");
+});

@@ -120,7 +120,7 @@ body {
 }
 .ff-sky,
 .ff-glow,
-.ff-grain {
+.ff-sky::before {
   position: absolute;
   inset: 0;
   pointer-events: none;
@@ -174,9 +174,10 @@ body {
     radial-gradient(ellipse at 50% 103%, #f66149ab, transparent 55%);
   opacity: calc(0.96 - var(--rise) * 0.45);
 }
-.ff-grain {
+.ff-sky::before {
+  /* Rasterize the texture with the sky, not as a second viewport overlay. */
+  content: "";
   background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 170 170' xmlns='http://www.w3.org/2000/svg' width='170' height='170'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.91' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Cpath fill='%23fff' filter='url(%23n)' opacity='.8' d='M0 0h170v170H0z'/%3E%3C/svg%3E");
-  /* Keep the texture static instead of blending it against each frame. */
   opacity: 0.06;
 }
 .ff-flight {
@@ -214,7 +215,12 @@ body {
   width: 150px;
   top: calc(96% - 32px);
   height: calc(40svh + 32px);
-  mask-image: linear-gradient(transparent, #000 54px, #000 45%, transparent 96%);
+  mask-image: linear-gradient(
+    transparent,
+    #000 54px,
+    #000 45%,
+    transparent 96%
+  );
 }
 .ff-core:before {
   content: "";
@@ -546,4 +552,156 @@ body {
 }
 .ff-hud {
   z-index: 2;
+}
+
+/* The track is taller than the viewport. Its "contain" range is exactly
+   the sticky portion, independent of the content below or the phone layout.
+   Animate only compositor-friendly properties; no inherited per-frame writes. */
+@supports (view-timeline-name: --launch) and (animation-timeline: --launch) and
+  (animation-range: contain 0% contain 100%) {
+  @media (min-height: 560px) and (prefers-reduced-motion: no-preference) {
+    .ff-track {
+      --ff-native: 1;
+      view-timeline-name: --launch;
+      view-timeline-inset: 0 calc(100% - 100svh);
+    }
+    .ff-sky,
+    .ff-world,
+    .ff-flight,
+    .ff-glow,
+    .ff-message,
+    .ff-reveal,
+    .ff-hud i,
+    .ff-scene::after {
+      animation-duration: auto;
+      animation-timing-function: linear;
+      animation-fill-mode: both;
+      animation-timeline: --launch;
+      animation-range: contain 0% contain 100%;
+    }
+    .ff-glow {
+      /* Keep the original gradient scale but drop the nearly transparent top. */
+      animation-name: ff-glow-fade;
+      top: 30%;
+      background-size: 100% 100svh;
+      background-position: center bottom;
+      background-repeat: no-repeat;
+    }
+    .ff-sky {
+      animation-name: ff-sky-fade;
+      /* Keep the large filtered photograph stationary as the rocket lifts. */
+      transform: none;
+    }
+    .ff-message {
+      animation-name: ff-intro;
+    }
+    .ff-world {
+      animation-name: ff-horizon;
+    }
+    .ff-flight {
+      animation-name: ff-liftoff;
+    }
+
+    .ff-scene::after {
+      animation-name: ff-edge;
+    }
+    .ff-reveal {
+      animation-name: ff-preview;
+    }
+    .ff-hud i {
+      animation-name: ff-progress;
+    }
+  }
+}
+@keyframes ff-sky-fade {
+  0%,
+  5% {
+    opacity: 1;
+  }
+  48%,
+  100% {
+    opacity: 0;
+  }
+}
+@keyframes ff-intro {
+  0%,
+  5% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+  48%,
+  100% {
+    opacity: 0;
+    transform: translateY(10svh);
+  }
+}
+@keyframes ff-horizon {
+  0%,
+  25% {
+    opacity: 0;
+    transform: translate(-50%, 60svh);
+  }
+  92%,
+  100% {
+    opacity: 1;
+    transform: translate(-50%, 0);
+  }
+}
+@keyframes ff-liftoff {
+  0% {
+    transform: translate(-50%, 0);
+    animation-timing-function: cubic-bezier(0.333, 0, 0.667, 0.333);
+    opacity: 1;
+  }
+  25% {
+    opacity: 1;
+  }
+  53%,
+  100% {
+    transform: translate(-50%, -65svh);
+  }
+  58.5%,
+  100% {
+    opacity: 0;
+  }
+}
+@keyframes ff-glow-fade {
+  0%,
+  25% {
+    opacity: 0.96;
+  }
+  92%,
+  100% {
+    opacity: 0.51;
+  }
+}
+@keyframes ff-edge {
+  0%,
+  25% {
+    opacity: 0;
+  }
+  92%,
+  100% {
+    opacity: 1;
+  }
+}
+@keyframes ff-preview {
+  0%,
+  25% {
+    opacity: 0;
+    transform: translateY(36svh);
+  }
+  92%,
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+@keyframes ff-progress {
+  from {
+    transform: scaleX(0.1);
+  }
+  to {
+    transform: scaleX(1);
+  }
 }
