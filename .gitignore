@@ -1,0 +1,13 @@
+# Local configuration and deployment state
+.env*
+!.env.example
+.vercel/
+*.log
+*.tsbuildinfo
+node_modules/
+.next/
+dist/
+coverage/
+test-results/
+.mailbox/
+.pgdata/

@@ -1,0 +1,33 @@
+{
+  "name": "client",
+  "version": "1.0.0",
+  "description": "FixtureForge client",
+  "scripts": {
+    "test": "playwright test",
+    "dev": "node next-run.cjs dev --webpack",
+    "build": "node next-run.cjs build --webpack",
+    "start": "node next-run.cjs start"
+  },
+  "type": "commonjs",
+  "dependencies": {
+    "@reduxjs/toolkit": "^2.16.0",
+    "@tailwindcss/postcss": "^4.3.5",
+    "@tanstack/react-query": "^5.108.7",
+    "lucide-react": "^1.93.0",
+    "next": "^16.5.2",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "react-redux": "^9.3.1",
+    "tailwindcss": "^4.3.5"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.66.0",
+    "@types/node": "^22.20.8",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "playwright": "^1.66.0",
+    "prettier": "^3.10.3",
+    "typescript": "^5.9.3"
+  },
+  "private": true
+}

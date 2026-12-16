@@ -1,0 +1,114 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id           String    @id @default(cuid())
+  name         String
+  email        String    @unique
+  passwordHash String
+  createdAt    DateTime  @default(now())
+  projects     Project[]
+  verifiedAt   DateTime?
+  sessions     Session[]
+  memberships  Member[]
+}
+
+model Session {
+  id        String   @id
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  expiresAt DateTime
+
+  @@index([expiresAt])
+}
+
+model EmailChallenge {
+  id           String   @id @default(cuid())
+  email        String   @unique
+  name         String
+  passwordHash String
+  digest       String
+  expiresAt    DateTime
+  sentAt       DateTime @default(now())
+  attempts     Int      @default(0)
+  existingId   String?
+}
+
+enum Role {
+  editor
+  viewer
+}
+
+model Member {
+  id        String  @id @default(cuid())
+  projectId String
+  project   Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  email     String
+  role      Role
+  userId    String?
+  user      User?   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([projectId, email])
+  @@index([userId])
+  @@index([email])
+}
+
+model Project {
+  id          String          @id @default(cuid())
+  userId      String
+  user        User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  name        String
+  description String          @default("")
+  createdAt   DateTime        @default(now())
+  updatedAt   DateTime        @updatedAt
+  revision    Int             @default(1)
+  versions    SchemaVersion[]
+  keys        ApiKey[]
+  members     Member[]
+
+  @@index([userId, updatedAt])
+}
+
+model ApiKey {
+  id         String    @id @default(cuid())
+  projectId  String
+  project    Project   @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  name       String
+  prefix     String
+  digest     String    @unique
+  createdAt  DateTime  @default(now())
+  lastUsedAt DateTime?
+
+  @@index([projectId])
+}
+
+model SchemaVersion {
+  id          String       @id @default(cuid())
+  projectId   String
+  project     Project      @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  revision    Int
+  config      Json
+  generations Generation[]
+  createdAt   DateTime     @default(now())
+
+  @@unique([projectId, revision])
+}
+
+model Generation {
+  id        String        @id @default(cuid())
+  versionId String
+  version   SchemaVersion @relation(fields: [versionId], references: [id], onDelete: Cascade)
+  seed      Int
+  engine    String
+  rows      Int
+  duration  Int
+  createdAt DateTime      @default(now())
+
+  @@index([versionId, createdAt])
+}

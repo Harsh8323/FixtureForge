@@ -1,0 +1,9 @@
+node_modules/
+dist/
+.pg*
+.env*
+!.env.example
+*.log
+coverage/
+.vercel/
+.mailbox/

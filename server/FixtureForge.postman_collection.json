@@ -1,0 +1,255 @@
+{
+  "info": {
+    "name": "FixtureForge",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://127.0.0.1:4100/api"
+    },
+    {
+      "key": "email",
+      "value": "demo@example.com"
+    },
+    {
+      "key": "password",
+      "value": ""
+    },
+    {
+      "key": "projectId",
+      "value": ""
+    }
+  ],
+  "item": [
+    {
+      "name": "Register",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/auth/register",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"email\": \"{{email}}\",\n  \"password\": \"{{password}}\",\n  \"name\": \"Demo\"\n}"
+        }
+      }
+    },
+    {
+      "name": "Sign in",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/auth/login",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"email\": \"{{email}}\",\n  \"password\": \"{{password}}\"\n}"
+        }
+      }
+    },
+    {
+      "name": "Session",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/auth/me",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ]
+      }
+    },
+    {
+      "name": "Generators",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/types",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ]
+      }
+    },
+    {
+      "name": "Validate",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/schema/validate",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"tables\": [\n    {\n      \"id\": \"customers\",\n      \"name\": \"customers\",\n      \"x\": 35,\n      \"y\": 45,\n      \"count\": 10,\n      \"columns\": [\n        {\n          \"id\": \"pk\",\n          \"name\": \"id\",\n          \"kind\": \"Sequence\"\n        },\n        {\n          \"id\": \"email\",\n          \"name\": \"email\",\n          \"kind\": \"Email\",\n          \"unique\": true\n        }\n      ]\n    },\n    {\n      \"id\": \"orders\",\n      \"name\": \"orders\",\n      \"x\": 335,\n      \"y\": 60,\n      \"count\": 50,\n      \"columns\": [\n        {\n          \"id\": \"pk\",\n          \"name\": \"id\",\n          \"kind\": \"Sequence\"\n        },\n        {\n          \"id\": \"customer\",\n          \"name\": \"customer_id\",\n          \"kind\": \"Reference\",\n          \"ref\": \"customers\"\n        }\n      ]\n    }\n  ]\n}"
+        }
+      }
+    },
+    {
+      "name": "Preview",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/generate/preview",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"tables\": [\n    {\n      \"id\": \"customers\",\n      \"name\": \"customers\",\n      \"x\": 35,\n      \"y\": 45,\n      \"count\": 10,\n      \"columns\": [\n        {\n          \"id\": \"pk\",\n          \"name\": \"id\",\n          \"kind\": \"Sequence\"\n        },\n        {\n          \"id\": \"email\",\n          \"name\": \"email\",\n          \"kind\": \"Email\",\n          \"unique\": true\n        }\n      ]\n    },\n    {\n      \"id\": \"orders\",\n      \"name\": \"orders\",\n      \"x\": 335,\n      \"y\": 60,\n      \"count\": 50,\n      \"columns\": [\n        {\n          \"id\": \"pk\",\n          \"name\": \"id\",\n          \"kind\": \"Sequence\"\n        },\n        {\n          \"id\": \"customer\",\n          \"name\": \"customer_id\",\n          \"kind\": \"Reference\",\n          \"ref\": \"customers\"\n        }\n      ]\n    }\n  ],\n  \"seed\": 42\n}"
+        }
+      }
+    },
+    {
+      "name": "Generate as guest",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/generate",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"tables\": [\n    {\n      \"id\": \"customers\",\n      \"name\": \"customers\",\n      \"x\": 35,\n      \"y\": 45,\n      \"count\": 10,\n      \"columns\": [\n        {\n          \"id\": \"pk\",\n          \"name\": \"id\",\n          \"kind\": \"Sequence\"\n        },\n        {\n          \"id\": \"email\",\n          \"name\": \"email\",\n          \"kind\": \"Email\",\n          \"unique\": true\n        }\n      ]\n    },\n    {\n      \"id\": \"orders\",\n      \"name\": \"orders\",\n      \"x\": 335,\n      \"y\": 60,\n      \"count\": 50,\n      \"columns\": [\n        {\n          \"id\": \"pk\",\n          \"name\": \"id\",\n          \"kind\": \"Sequence\"\n        },\n        {\n          \"id\": \"customer\",\n          \"name\": \"customer_id\",\n          \"kind\": \"Reference\",\n          \"ref\": \"customers\"\n        }\n      ]\n    }\n  ],\n  \"seed\": 42\n}"
+        }
+      }
+    },
+    {
+      "name": "Export",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/export",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"tables\": [\n    {\n      \"id\": \"customers\",\n      \"name\": \"customers\",\n      \"x\": 35,\n      \"y\": 45,\n      \"count\": 10,\n      \"columns\": [\n        {\n          \"id\": \"pk\",\n          \"name\": \"id\",\n          \"kind\": \"Sequence\"\n        },\n        {\n          \"id\": \"email\",\n          \"name\": \"email\",\n          \"kind\": \"Email\",\n          \"unique\": true\n        }\n      ]\n    },\n    {\n      \"id\": \"orders\",\n      \"name\": \"orders\",\n      \"x\": 335,\n      \"y\": 60,\n      \"count\": 50,\n      \"columns\": [\n        {\n          \"id\": \"pk\",\n          \"name\": \"id\",\n          \"kind\": \"Sequence\"\n        },\n        {\n          \"id\": \"customer\",\n          \"name\": \"customer_id\",\n          \"kind\": \"Reference\",\n          \"ref\": \"customers\"\n        }\n      ]\n    }\n  ],\n  \"seed\": 42,\n  \"format\": \"sql\"\n}"
+        }
+      }
+    },
+    {
+      "name": "Create project",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/projects",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"name\": \"Demo\",\n  \"tables\": [\n    {\n      \"id\": \"customers\",\n      \"name\": \"customers\",\n      \"x\": 35,\n      \"y\": 45,\n      \"count\": 10,\n      \"columns\": [\n        {\n          \"id\": \"pk\",\n          \"name\": \"id\",\n          \"kind\": \"Sequence\"\n        },\n        {\n          \"id\": \"email\",\n          \"name\": \"email\",\n          \"kind\": \"Email\",\n          \"unique\": true\n        }\n      ]\n    },\n    {\n      \"id\": \"orders\",\n      \"name\": \"orders\",\n      \"x\": 335,\n      \"y\": 60,\n      \"count\": 50,\n      \"columns\": [\n        {\n          \"id\": \"pk\",\n          \"name\": \"id\",\n          \"kind\": \"Sequence\"\n        },\n        {\n          \"id\": \"customer\",\n          \"name\": \"customer_id\",\n          \"kind\": \"Reference\",\n          \"ref\": \"customers\"\n        }\n      ]\n    }\n  ]\n}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.collectionVariables.set('projectId', pm.response.json().id);"
+            ],
+            "type": "text/javascript"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Projects",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/projects",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ]
+      }
+    },
+    {
+      "name": "Open project",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/projects/{{projectId}}",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ]
+      }
+    },
+    {
+      "name": "Generate saved",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/generate",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"projectId\": \"{{projectId}}\",\n  \"revision\": 1,\n  \"seed\": 42\n}"
+        }
+      }
+    },
+    {
+      "name": "History",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/generations",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ]
+      }
+    },
+    {
+      "name": "Sign out",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/auth/logout",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{}"
+        }
+      }
+    }
+  ]
+}
