@@ -238,7 +238,6 @@ nav {
   background-image: radial-gradient(var(--grid) 1.1px, transparent 1.2px);
   background-size: 17px 17px;
 }
-.templateGrid,
 .steps,
 .stats {
   display: grid;
@@ -246,7 +245,6 @@ nav {
   grid-template-columns: repeat(4, 1fr);
   margin-top: 26px;
 }
-.template,
 .stats > div {
   display: block;
   text-align: left;
@@ -256,41 +254,18 @@ nav {
   border-radius: 15px;
   box-shadow: var(--shade);
 }
-.template:hover {
-  border-color: var(--violet);
-  box-shadow: 0 6px 18px #653dcb1a;
-}
-.template span {
-  width: 42px;
-  height: 42px;
-  border-radius: 12px;
-  display: grid;
-  place-content: center;
-  background: color-mix(in srgb, currentColor 10%, transparent);
-  margin-bottom: 23px;
-}
-.template span svg {
-  width: 22px;
-  height: 22px;
-}
-.corner,
 .close {
   position: absolute;
   right: 19px;
   top: 20px;
   color: var(--muted);
 }
-.template b,
 .steps b {
   font-size: 17px;
 }
-.template p,
 .steps p {
   font-weight: 400;
   margin: 7px 0 20px;
-}
-.template small {
-  font: 12px var(--mono);
 }
 .steps,
 .stats {
@@ -771,9 +746,6 @@ th {
     gap: 15px;
     margin-left: 12px;
   }
-  .templateGrid {
-    grid-template-columns: repeat(2, 1fr);
-  }
   .mobilebar,
   .mobile {
     display: flex;
@@ -846,7 +818,6 @@ th {
   .start svg {
     display: none;
   }
-  .templateGrid,
   .steps {
     grid-template-columns: 1fr;
   }

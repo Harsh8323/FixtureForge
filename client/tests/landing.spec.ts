@@ -30,3 +30,29 @@ test("phone navigation and FAQ work with reduced motion", async ({ page }) => {
     await page.evaluate(() => document.body.scrollWidth),
   ).toBeLessThanOrEqual(375);
 });
+
+test("native wheel scrolling reveals the preview and restores the hero", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto("/");
+  const message = page.locator(".ff-message");
+  const preview = page.locator(".ff-reveal");
+  await expect(preview).toHaveAttribute("inert", "");
+  await page.mouse.move(40, 400);
+  await page.mouse.wheel(0, 1100);
+  await expect(message).toHaveAttribute("inert", "");
+  await expect(preview).not.toHaveAttribute("inert", "");
+  await page.mouse.wheel(0, 600);
+  await expect(page.locator("#workflow h2")).toBeInViewport();
+  await page.mouse.wheel(0, -2000);
+  await expect(message).not.toHaveAttribute("inert", "");
+  await expect(preview).toHaveAttribute("inert", "");
+  await expect(page.getByText("Try playground")).toBeInViewport();
+
+  await page.setViewportSize({ width: 844, height: 390 });
+  await expect(preview).not.toHaveAttribute("inert", "");
+  await expect(message).not.toHaveAttribute("inert", "");
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await expect(preview).toHaveAttribute("inert", "");
+});
