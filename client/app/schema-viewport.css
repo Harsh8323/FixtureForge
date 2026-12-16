@@ -1,0 +1,19 @@
+.schemaViewport {
+  overflow-anchor: none;
+  overscroll-behavior: contain;
+}
+.schemaExtent {
+  width: calc(var(--schema-width) * var(--schema-zoom, 1));
+  height: calc(var(--schema-height) * var(--schema-zoom, 1));
+  overflow: hidden;
+}
+.schemaViewport .plane {
+  transform: scale(var(--schema-zoom, 1));
+}
+.schemaViewport .wireTip {
+  transform: scale(calc(1 / max(var(--schema-zoom, 1), 0.35)));
+}
+.schemaZoomValue {
+  min-width: 4ch;
+  text-align: center;
+}

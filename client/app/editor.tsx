@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState } from "react";
+import { flushSync } from "react-dom";
+import { SchemaViewport, type SchemaViewportHandle } from "./schema-viewport";
 import { useDispatch, useSelector } from "react-redux";
 import { useQuery } from "@tanstack/react-query";
 import { ExtraFields, ImportDialog, Keys, useChanges } from "./extensions";
@@ -23,8 +25,6 @@ import {
   GripVertical,
   KeyRound,
   Link2,
-  Maximize,
-  Minus,
   Play,
   Plus,
   Save,
@@ -87,9 +87,10 @@ export default function Editor({
     owner = doc.role === "owner";
   const [tid, select] = useState(tables[0].id),
     [cid, focus] = useState(tables[0].columns[1]?.id || "pk"),
-    [drawer, panel] = useState(""),
-    [zoom, scale] = useState(1);
-  const canvas = useRef<HTMLDivElement>(null);
+    [drawer, panel] = useState("");
+  const viewport = useRef<SchemaViewportHandle>(null);
+  const cancelDrag = useRef<(() => void) | null>(null);
+  useEffect(() => () => cancelDrag.current?.(), []);
   const [overlay, open] = useState("");
   useEffect(() => {
     if (openAI) {
@@ -171,37 +172,34 @@ export default function Editor({
   function center(table: Table, column?: Column) {
     pick(table, column || table.columns[1] || table.columns[0], false);
     panel("");
-    const el = canvas.current!;
-    const targetZoom = Math.max(zoom, 0.8);
-    scale(targetZoom);
-    requestAnimationFrame(() =>
-      el.scrollTo({
-        left: (table.x + 120) * targetZoom - el.clientWidth / 2,
-        top:
-          (table.y + (column ? 60 + 32 * table.columns.indexOf(column) : 90)) *
-            targetZoom -
-          el.clientHeight / 2,
-        behavior: "smooth",
-      }),
-    );
+    const view = viewport.current!;
+    const el = view.element()!;
+    const targetZoom = Math.max(view.zoom(), 0.8);
+    view.setView(targetZoom, {
+      left: (table.x + 120) * targetZoom - el.clientWidth / 2,
+      top:
+        (table.y + (column ? 60 + 32 * table.columns.indexOf(column) : 90)) *
+          targetZoom -
+        el.clientHeight / 2,
+      behavior: matchMedia("(prefers-reduced-motion: reduce)").matches
+        ? "instant"
+        : "smooth",
+    });
   }
   function fit(source = tables) {
-    const el = canvas.current!;
+    const view = viewport.current!;
+    const el = view.element()!;
     const width = Math.max(...source.map((t) => t.x + 270)),
       height = Math.max(
         ...source.map((t) => t.y + 105 + t.columns.length * 32),
       );
-    scale(
-      clamp(
-        Math.min(el.clientWidth / width, el.clientHeight / height),
-        0.025,
-        1.25,
-      ),
+    view.setView(
+      Math.min(el.clientWidth / width, el.clientHeight / height, 1.25),
+      { left: 0, top: 0 },
     );
-    el.scrollTo(0, 0);
   }
   useEffect(() => {
-    if (tables.length > 15) scale(0.8);
+    if (tables.length > 15) viewport.current?.setView(0.8, { left: 0, top: 0 });
     else fit();
   }, []);
   async function persist() {
@@ -261,7 +259,9 @@ export default function Editor({
     }
   }
   function addTable() {
-    const el = canvas.current!;
+    const view = viewport.current!;
+    const el = view.element()!;
+    const zoom = view.zoom();
     const next = {
       id: uid(),
       name: freeName("table_", tables),
@@ -311,45 +311,78 @@ export default function Editor({
     pick(next[0]);
   }
   function drag(e: React.PointerEvent, table?: Table) {
+    const touch = e.pointerType === "touch";
+    if (e.button !== 0 || (touch && (!table || viewer || !e.isPrimary))) return;
     if (viewer && table) {
       pick(table, table.columns[0], false);
       return;
     }
-    if (e.button !== 0) return;
     e.preventDefault();
-    const el = canvas.current!,
+    cancelDrag.current?.();
+    const view = viewport.current!,
+      el = view.element()!,
+      zoom = view.zoom(),
       left = el.scrollLeft,
       top = el.scrollTop,
       x = e.clientX,
-      y = e.clientY;
+      y = e.clientY,
+      pointer = e.pointerId;
+    let dx = 0,
+      dy = 0,
+      frame = 0;
+    let lastX = table?.x,
+      lastY = table?.y;
     if (table) {
       select(table.id);
       history.drag.current = {};
     }
-    function move(p: PointerEvent) {
-      const dx = p.clientX - x,
-        dy = p.clientY - y;
-      if (table)
-        dispatch(
-          change({
-            id: table.id,
-            changes: {
-              x: clamp(Math.round(table.x + dx / zoom), 0, 16000),
-              y: clamp(Math.round(table.y + dy / zoom), 0, 60000),
-            },
-          }),
-        );
-      else el.scrollTo(left - dx, top - dy);
+    function render() {
+      frame = 0;
+      if (!table) {
+        el.scrollTo({ left: left - dx, top: top - dy, behavior: "instant" });
+        return;
+      }
+      const x = clamp(Math.round(table.x + dx / zoom), 0, 16000);
+      const y = clamp(Math.round(table.y + dy / zoom), 0, 60000);
+      if (x === lastX && y === lastY) return;
+      lastX = x;
+      lastY = y;
+      dispatch(change({ id: table.id, changes: { x, y } }));
     }
-    function stop() {
+    function move(event: PointerEvent) {
+      if (event.pointerId !== pointer) return;
+      const nextX = event.clientX - x;
+      const nextY = event.clientY - y;
+      if (touch && dx === 0 && dy === 0 && Math.hypot(nextX, nextY) <= 5)
+        return;
+      dx = nextX;
+      dy = nextY;
+      if (!frame) frame = requestAnimationFrame(render);
+    }
+    function disconnect() {
+      cancelAnimationFrame(frame);
+      frame = 0;
       history.drag.current = null;
       window.removeEventListener("pointermove", move);
       window.removeEventListener("pointerup", stop);
       window.removeEventListener("pointercancel", stop);
+      window.removeEventListener("blur", disconnect);
+      cancelDrag.current = null;
     }
+    function stop(event: PointerEvent) {
+      if (event.pointerId !== pointer) return;
+      if (frame) {
+        cancelAnimationFrame(frame);
+        if (table) flushSync(render);
+        else render();
+      }
+      disconnect();
+    }
+    cancelDrag.current = disconnect;
     window.addEventListener("pointermove", move);
     window.addEventListener("pointerup", stop);
     window.addEventListener("pointercancel", stop);
+    window.addEventListener("blur", disconnect);
   }
   function sqlType(column: Column) {
     if (column.target) return "FK";
@@ -418,7 +451,6 @@ export default function Editor({
       const m = near ? Math.max(a, b) + 32 + (total % 4) * 7 : (a + b) / 2;
       const color = focused ? "var(--violet)" : colors[i % 5];
       const side = near || tab.x > parent.x ? 1 : -1;
-      const size = 5 / Math.max(zoom, 0.35);
       (active ? foreground : links).push(
         <g
           key={id}
@@ -456,14 +488,19 @@ export default function Editor({
             fill="none"
             strokeWidth={focused ? 3 : adjacent ? 2.3 : 1.6}
           />
-          <circle cx={a} cy={y} r={size * 0.8} />
-          {implicit ? (
-            <circle cx={b} cy={v} r={size * 0.8} />
-          ) : (
-            <polygon
-              points={`${b},${v} ${b + side * size * 2},${v - size} ${b + side * size * 2},${v + size}`}
-            />
-          )}
+          <g transform={`translate(${a} ${y})`}>
+            <circle className="wireTip" r={4} />
+          </g>
+          <g transform={`translate(${b} ${v})`}>
+            {implicit ? (
+              <circle className="wireTip" r={4} />
+            ) : (
+              <polygon
+                className="wireTip"
+                points={`0,0 ${side * 10},-5 ${side * 10},5`}
+              />
+            )}
+          </g>
         </g>,
       );
     }
@@ -618,10 +655,9 @@ export default function Editor({
             panel("");
             open("");
             filter("");
-            if (next.length > 15) {
-              scale(0.8);
-              canvas.current?.scrollTo(0, 0);
-            } else fit(next);
+            if (next.length > 15)
+              viewport.current?.setView(0.8, { left: 0, top: 0 });
+            else fit(next);
           }}
         />
       )}
@@ -704,117 +740,80 @@ export default function Editor({
           </div>
         </aside>
         <div className="stage">
-          <div
-            ref={canvas}
-            className="canvas dots"
-            onPointerDown={(e) => drag(e)}
+          <SchemaViewport
+            ref={viewport}
+            width={canvasWidth}
+            height={canvasHeight}
+            onBackgroundPointerDown={(e) => drag(e)}
+            onPinchStart={() => cancelDrag.current?.()}
+            onFit={() => fit()}
           >
-            <div
-              style={{
-                width: canvasWidth * zoom,
-                height: canvasHeight * zoom,
-                overflow: "hidden",
-              }}
-            >
-              <div
-                className="plane"
-                style={{ transform: "scale(" + zoom + ")" }}
+            <svg className="wires" width={canvasWidth} height={canvasHeight}>
+              {links}
+            </svg>
+            {foreground.length > 0 && (
+              <svg
+                className="wires foreground"
+                width={canvasWidth}
+                height={canvasHeight}
               >
-                <svg
-                  className="wires"
-                  width={canvasWidth}
-                  height={canvasHeight}
+                {foreground}
+              </svg>
+            )}
+            {tables.map((tab, i) => (
+              <div
+                className={"entity " + (tab === t ? "selected" : "")}
+                key={tab.id}
+                style={
+                  {
+                    left: tab.x,
+                    top: tab.y,
+                    "--accent": colors[i % 5],
+                  } as React.CSSProperties
+                }
+                onPointerDown={(e) => e.stopPropagation()}
+              >
+                <div
+                  className="handle"
+                  data-draggable={viewer ? undefined : ""}
+                  onPointerDown={(e) => drag(e, tab)}
+                  onDoubleClick={() => pick(tab)}
                 >
-                  {links}
-                </svg>
-                {foreground.length > 0 && (
-                  <svg
-                    className="wires foreground"
-                    width={canvasWidth}
-                    height={canvasHeight}
-                  >
-                    {foreground}
-                  </svg>
-                )}
-                {tables.map((tab, i) => (
-                  <div
-                    className={"entity " + (tab === t ? "selected" : "")}
-                    key={tab.id}
-                    style={
-                      {
-                        left: tab.x,
-                        top: tab.y,
-                        "--accent": colors[i % 5],
-                      } as React.CSSProperties
+                  <Table2 />
+                  <b>{tab.name}</b>
+                  <small>{tab.count}</small>
+                  <GripVertical />
+                </div>
+                {tab.columns.map((col, n) => (
+                  <button
+                    className={
+                      col === c ? "picked" : endpoints.has(col) ? "related" : ""
                     }
-                    onPointerDown={(e) => e.stopPropagation()}
+                    key={col.id}
+                    onClick={() => pick(tab, col)}
                   >
-                    <div
-                      className="handle"
-                      onPointerDown={(e) => drag(e, tab)}
-                      onDoubleClick={() => pick(tab)}
-                    >
-                      <Table2 />
-                      <b>{tab.name}</b>
-                      <small>{tab.count}</small>
-                      <GripVertical />
-                    </div>
-                    {tab.columns.map((col, n) => (
-                      <button
-                        className={
-                          col === c
-                            ? "picked"
-                            : endpoints.has(col)
-                              ? "related"
-                              : ""
-                        }
-                        key={col.id}
-                        onClick={() => pick(tab, col)}
-                      >
-                        {primary(tab, col) ? (
-                          <KeyRound color="#d59221" />
-                        ) : col.ref ? (
-                          <Link2 color={colors[i % 5]} />
-                        ) : (
-                          <span className="dot" />
-                        )}
-                        <span>{col.name}</span>
-                        <code>{sqlType(col)}</code>
-                      </button>
-                    ))}
-                    <button
-                      className="addfield"
-                      disabled={viewer || tab.columns.length >= 128}
-                      onClick={() => addColumn(tab)}
-                    >
-                      <Plus />
-                      Add column
-                    </button>
-                  </div>
+                    {primary(tab, col) ? (
+                      <KeyRound color="#d59221" />
+                    ) : col.ref ? (
+                      <Link2 color={colors[i % 5]} />
+                    ) : (
+                      <span className="dot" />
+                    )}
+                    <span>{col.name}</span>
+                    <code>{sqlType(col)}</code>
+                  </button>
                 ))}
+                <button
+                  className="addfield"
+                  disabled={viewer || tab.columns.length >= 128}
+                  onClick={() => addColumn(tab)}
+                >
+                  <Plus />
+                  Add column
+                </button>
               </div>
-            </div>
-          </div>
-          <div className="tools">
-            <button
-              className="icon"
-              title="Zoom out"
-              onClick={() => scale(Math.max(0.025, zoom - 0.1))}
-            >
-              <Minus />
-            </button>
-            {Math.round(zoom * 100)}%
-            <button
-              className="icon"
-              title="Zoom in"
-              onClick={() => scale(Math.min(2, zoom + 0.1))}
-            >
-              <Plus />
-            </button>
-            <button title="Fit schema" className="icon" onClick={() => fit()}>
-              <Maximize />
-            </button>
-          </div>
+            ))}
+          </SchemaViewport>
         </div>
         <aside className={"inspector " + (drawer === "settings" ? "open" : "")}>
           <div className="row">

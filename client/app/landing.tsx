@@ -179,6 +179,7 @@ type Props = {
 };
 export function Landing({ brand, cards, logged, go, login, start }: Props) {
   const stage = useRef<HTMLDivElement>(null);
+  const meter = useRef<HTMLElement>(null);
   const [menu, toggle] = useState(false);
   const [showSample, prepareSample] = useState(false);
   const [compact, setCompact] = useState(false);
@@ -186,36 +187,50 @@ export function Landing({ brand, cards, logged, go, login, start }: Props) {
   useEffect(() => {
     const el = stage.current!;
     let frame = 0;
+    let distance = 0;
+    let previous = -1;
+    let prepared = false;
+
     const update = () => {
       frame = 0;
-      setCompact(innerHeight < 560);
-      const p = Math.min(
-        1,
-        Math.max(
-          0,
-          -el.getBoundingClientRect().top /
-            Math.max(1, el.offsetHeight - el.firstElementChild!.clientHeight),
-        ),
-      );
+      // The track starts at the top of the page. Past the sticky scene
+      // (or in the short, unpinned layout), leave normal scrolling alone.
+      const p = distance
+        ? Math.min(1, Math.max(0, window.scrollY / distance))
+        : 0;
+      if (!prepared && (!distance || p > 0.08)) {
+        prepared = true;
+        prepareSample(true);
+      }
+      if (p === previous) return;
       const ramp = (a: number, b: number) =>
         Math.min(1, Math.max(0, (p - a) / (b - a)));
       el.style.setProperty("--fly", String(ramp(0, 0.53)));
       el.style.setProperty("--fade", String(ramp(0.05, 0.48)));
       el.style.setProperty("--rise", String(ramp(0.25, 0.92)));
-      el.style.setProperty("--progress", String(p));
-      if (p > 0.08 || innerHeight < 560) prepareSample(true);
-      reveal(p > 0.55);
+      meter.current!.style.setProperty("--progress", String(p));
+      const showingPreview = p > 0.55;
+      if (showingPreview !== previous > 0.55) reveal(showingPreview);
+      previous = p;
     };
     const schedule = () => {
       if (!frame) frame = requestAnimationFrame(update);
     };
-    update();
+    const measure = () => {
+      const short = window.matchMedia("(max-height: 559px)").matches;
+      setCompact(short);
+      distance = short
+        ? 0
+        : Math.max(1, el.offsetHeight - el.firstElementChild!.clientHeight);
+      schedule();
+    };
+    measure();
     window.addEventListener("scroll", schedule, { passive: true });
-    window.addEventListener("resize", schedule);
+    window.addEventListener("resize", measure);
     return () => {
       cancelAnimationFrame(frame);
       window.removeEventListener("scroll", schedule);
-      window.removeEventListener("resize", schedule);
+      window.removeEventListener("resize", measure);
     };
   }, []);
   const jump = (id: string) => {
@@ -306,7 +321,7 @@ export function Landing({ brand, cards, logged, go, login, start }: Props) {
             <div>
               01{" "}
               <span>
-                <i />
+                <i ref={meter} />
               </span>{" "}
               02
             </div>

@@ -39,11 +39,60 @@ import {
   roleLabel,
   rows,
   Run,
+  Table,
   templates,
 } from "./model";
 import { Share, Invitations } from "./collaboration";
 import { Landing, Mark } from "./landing";
 import Editor from "./editor";
+
+// Preserve the starter schema’s two-column layout, but give every label
+// the same space regardless of how many fields the full table contains.
+function TemplatePreview({ tables }: { tables: Table[] }) {
+  const left = Math.min(...tables.map((table) => table.x));
+  const nodes = tables.map((table) => {
+    const column = tables.filter((other) => other.x === table.x);
+    const row = column.filter((other) => other.y < table.y).length;
+    return {
+      table,
+      x: table.x === left ? 64 : 196,
+      y: column.length === 1 ? 54 : 26 + row * 56,
+    };
+  });
+  return (
+    <span className="templatePreview" aria-hidden="true">
+      <svg viewBox="0 0 260 108" fill="none">
+        {nodes.map(({ table, x, y }) =>
+          table.columns.map((column) => {
+            if (!column.ref) return null;
+            const target = nodes.find((node) => node.table.id === column.ref);
+            if (!target) return null;
+            const offset = Math.sign(target.x - x) * 53;
+            return (
+              <path
+                key={column.id}
+                d={
+                  offset
+                    ? `M${x + offset} ${y} C130 ${y} 130 ${target.y} ${target.x - offset} ${target.y}`
+                    : `M${x} ${y} V${target.y}`
+                }
+                stroke="currentColor"
+              />
+            );
+          }),
+        )}
+        {nodes.map(({ table, x, y }) => (
+          <g key={table.id} transform={`translate(${x} ${y})`}>
+            <rect x="-54" y="-14" width="108" height="28" rx="6" />
+            <text textAnchor="middle" y="4">
+              {table.name}
+            </text>
+          </g>
+        ))}
+      </svg>
+    </span>
+  );
+}
 
 export default function Page() {
   const [store] = useState(makeStore),
@@ -306,14 +355,17 @@ function App() {
             className="template"
             onClick={() => open(newDoc(i))}
           >
-            <span>
-              <Icon />
-            </span>
-            <ArrowUpRight className="corner" />
-            <b>{t.name}</b>
-            <p>{t.info}</p>
+            <TemplatePreview tables={t.tables} />
+            <b>
+              <Icon aria-hidden="true" />
+              {t.name}
+            </b>
+            <span className="templateInfo">{t.info}</span>
             <small>
               {t.tables.length} tables · {rows(t.tables)} rows
+              <span>
+                Use template <ArrowUpRight aria-hidden="true" />
+              </span>
             </small>
           </button>
         );
