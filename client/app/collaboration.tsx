@@ -344,7 +344,8 @@ export function AiDialog({
             {result.tables.map((t) => (
               <div className="entry" key={t.id}>
                 <div>
-                  <b>{t.name}</b>
+                  <b>{t.name}</b> · {t.count.toLocaleString()}{" "}
+                  {t.count === 1 ? "row" : "rows"}
                   <small>
                     {t.columns
                       .map(
@@ -407,7 +408,7 @@ export function AiDialog({
             <label>
               Describe your app
               <textarea
-                placeholder="A library with members, authors, books and loans. Track due dates and returns."
+                placeholder="A library with 7 members, 11 books and 13 loans. Track due dates and returns."
                 required
                 minLength={8}
                 maxLength={2500}

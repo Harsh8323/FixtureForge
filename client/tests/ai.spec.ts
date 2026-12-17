@@ -61,6 +61,8 @@ test("AI connection recovery, prompt validation, cancellation and retry", async 
   await submit.click();
   await expect(page.getByText(/Gemini quota reached/)).toBeVisible();
   await submit.click();
+  await expect(page.locator(".dialog .entry")).toContainText("5 rows");
   await page.getByText("Apply schema").click();
+  await expect(page.getByLabel("Rows", { exact: true })).toHaveValue("5");
   await expect(page.locator(".handle b")).toHaveText("books");
 });

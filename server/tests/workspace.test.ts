@@ -49,7 +49,7 @@ it("requires verified accounts, restricts invitations, prevents stale edits and 
 it("seals Gemini keys to a single session and validates generated SQL",async()=>{
  const user=await create(),other=await create()
  const key="test_"+randomUUID()
- const google=vi.fn().mockResolvedValueOnce(Response.json({name:"model"})).mockResolvedValueOnce(Response.json({candidates:[{content:{parts:[{text:"CREATE TABLE visitors(id SERIAL PRIMARY KEY, email TEXT UNIQUE);"}]}}]})).mockResolvedValueOnce(Response.json({candidates:[{content:{parts:[{text:"DROP TABLE visitors;"}]}}]}))
+ const google=vi.fn().mockResolvedValueOnce(Response.json({name:"model"})).mockResolvedValueOnce(Response.json({candidates:[{content:{parts:[{text:JSON.stringify({tables:[{name:"visitors",rowCount:7,sql:"CREATE TABLE visitors(id SERIAL PRIMARY KEY, email TEXT UNIQUE);"}]})}]}}]})).mockResolvedValueOnce(Response.json({candidates:[{content:{parts:[{text:JSON.stringify({tables:[{name:"visitors",rowCount:7,sql:"DROP TABLE visitors;"}]})}]}}]}))
  vi.stubGlobal("fetch",google)
  const response=await user.agent.post("/api/ai/key").send({key}).expect(200)
  const ai=response.headers["set-cookie"][0]
@@ -59,6 +59,7 @@ it("seals Gemini keys to a single session and validates generated SQL",async()=>
  await request(app).post("/api/ai/generate").set("Cookie",other.session+"; "+ai.split(";")[0]).send(body).expect(400)
  const result=await user.agent.post("/api/ai/generate").send(body).expect(200)
  expect(result.body.tables[0].name).toBe("visitors")
+ expect(result.body.tables[0].count).toBe(7)
  expect(JSON.stringify(result.body)).not.toContain(key)
  await user.agent.post("/api/ai/generate").send(body).expect(422)
  await user.agent.delete("/api/ai/key").send({}).expect(200)

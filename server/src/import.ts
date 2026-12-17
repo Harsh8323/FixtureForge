@@ -135,7 +135,7 @@ function field(name: string, tokens: string[]): Partial<Column> {
     : { kind: "String", length: Math.min(size || 12, 64) };
 }
 type Link = { from: string; parent: string; target?: string };
-export function importSQL(sql: string) {
+export function importSQL(sql: string, rowCounts?: ReadonlyMap<string, number>) {
   const warnings = new Set<string>();
   const tables: Tables = [];
   const links = new Map<string, Link[]>();
@@ -254,7 +254,7 @@ export function importSQL(sql: string) {
         35 +
         Math.floor(index / 3) *
           Math.max(340, ...tables.map((t) => t.columns.length * 32 + 125)),
-      count: 100,
+      count: rowCounts?.get(name) ?? 100,
       columns: [
         {
           id: "pk",
