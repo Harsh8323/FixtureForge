@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import {
   X,
@@ -209,6 +209,35 @@ export function Share({
     </div>
   );
 }
+async function aiRequest(
+  path: string,
+  method: string,
+  body?: unknown,
+  signal?: AbortSignal,
+) {
+  const timeout = AbortSignal.timeout(method === "GET" ? 15000 : 45000);
+  try {
+    return await api(
+      path,
+      method,
+      body,
+      signal ? AbortSignal.any([signal, timeout]) : timeout,
+    );
+  } catch (e) {
+    if (signal?.aborted)
+      throw new Error(
+        "Request cancelled. You can edit your description and try again.",
+      );
+    if (timeout.aborted)
+      throw new Error("The AI request timed out. Please try again.");
+    if (e instanceof TypeError)
+      throw new Error(
+        "Could not reach FixtureForge. Check your connection and retry.",
+      );
+    throw e;
+  }
+}
+
 export function AiDialog({
   close,
   apply,
@@ -222,10 +251,15 @@ export function AiDialog({
     model: string;
   }>({
     queryKey: ["gemini"],
-    queryFn: () => api("ai/key"),
+    queryFn: ({ signal }) => aiRequest("ai/key", "GET", undefined, signal),
+    retry: false,
+    networkMode: "always",
     staleTime: 0,
   });
   const { busy, run, error } = useAction();
+  const request = useRef<AbortController | null>(null);
+  const [generating, setGenerating] = useState(false);
+  useEffect(() => () => request.current?.abort(), []);
   const [prompt, set] = useState(""),
     [result, preview] = useState<{ tables: Table[]; warnings: string[] }>();
   return (
@@ -249,6 +283,14 @@ export function AiDialog({
         </small>
         {status.isPending ? (
           <p>Checking connection…</p>
+        ) : status.isError ? (
+          <button
+            className="btn"
+            disabled={status.isFetching}
+            onClick={() => status.refetch()}
+          >
+            Retry connection
+          </button>
         ) : !status.data?.configured ? (
           <form
             onSubmit={(e) => {
@@ -259,7 +301,7 @@ export function AiDialog({
               const key = input.value;
               input.value = "";
               run(async () => {
-                await api("ai/key", "POST", { key });
+                await aiRequest("ai/key", "POST", { key });
                 await status.refetch();
               });
             }}
@@ -338,9 +380,28 @@ export function AiDialog({
           <form
             onSubmit={(e) => {
               e.preventDefault();
-              run(async () =>
-                preview(await api("ai/generate", "POST", { prompt })),
-              );
+              if (busy || prompt.trim().length < 8) return;
+              run(async () => {
+                const ctrl = new AbortController();
+                request.current = ctrl;
+                setGenerating(true);
+                try {
+                  const draft = await aiRequest(
+                    "ai/generate",
+                    "POST",
+                    { prompt: prompt.trim() },
+                    ctrl.signal,
+                  );
+                  if (!draft?.tables?.length)
+                    throw new Error(
+                      "No tables returned. Try describing the tables and their relationships.",
+                    );
+                  preview(draft);
+                } finally {
+                  request.current = null;
+                  setGenerating(false);
+                }
+              });
             }}
           >
             <label>
@@ -351,9 +412,18 @@ export function AiDialog({
                 minLength={8}
                 maxLength={2500}
                 value={prompt}
+                readOnly={generating}
+                aria-describedby="ai-hint"
                 onChange={(e) => set(e.target.value)}
               />
             </label>
+            <small id="ai-hint" role="status">
+              {generating
+                ? "Waiting for Gemini. Your schema will appear here for review."
+                : prompt.trim().length < 8
+                  ? "Enter at least 8 characters to generate a schema."
+                  : null}
+            </small>
             <small>
               Only your description goes to Gemini for generation. Avoid
               confidential information. Google may use free-tier inputs to
@@ -361,20 +431,30 @@ export function AiDialog({
               project.
             </small>
             <div className="row actions">
-              {!status.data?.managed && (
+              {generating ? (
                 <button
-                  disabled={busy}
                   type="button"
-                  className="link"
-                  onClick={() =>
-                    run(async () => {
-                      await api("ai/key", "DELETE", {});
-                      await status.refetch();
-                    })
-                  }
+                  className="btn"
+                  onClick={() => request.current?.abort()}
                 >
-                  Disconnect key
+                  Cancel
                 </button>
+              ) : (
+                !status.data?.managed && (
+                  <button
+                    disabled={busy}
+                    type="button"
+                    className="link"
+                    onClick={() =>
+                      run(async () => {
+                        await aiRequest("ai/key", "DELETE", {});
+                        await status.refetch();
+                      })
+                    }
+                  >
+                    Disconnect key
+                  </button>
+                )
               )}
               <div className="spacer" />
               <button
@@ -382,7 +462,7 @@ export function AiDialog({
                 disabled={busy || prompt.trim().length < 8}
               >
                 <Sparkles />
-                {busy ? "Generating…" : "Generate schema"}
+                {generating ? "Generating…" : "Generate schema"}
               </button>
             </div>
           </form>

@@ -260,8 +260,14 @@ export function makeStore() {
 export function rows(t: Table[]) {
   return t.reduce((sum, x) => sum + x.count, 0);
 }
-export async function api(path: string, method = "GET", body?: unknown) {
+export async function api(
+  path: string,
+  method = "GET",
+  body?: unknown,
+  signal?: AbortSignal,
+) {
   const res = await fetch("/api/" + path, {
+    signal,
     method,
     headers: { "Content-Type": "application/json" },
     body: body === undefined ? undefined : JSON.stringify(body),
