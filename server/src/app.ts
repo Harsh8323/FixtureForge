@@ -57,7 +57,14 @@ app.get("/api/projects", async (req, res) => {
   const projects = await db.project.findMany({
     where: access(userId),
     orderBy: { updatedAt: "desc" },
-    include: { ...latest, ...membership(userId) },
+    include: {
+      ...latest,
+      user: { select: { name: true } },
+      members: {
+        where: { userId: { not: null } },
+        select: { userId: true, role: true, user: { select: { name: true } } },
+      },
+    },
   });
   const totals = await db.generation.aggregate({
     where: { version: { project: access(userId) } },
@@ -65,10 +72,33 @@ app.get("/api/projects", async (req, res) => {
     _count: true,
   });
   res.json({
-    projects: projects.map(({ versions, members, ...p }) => ({
-      role: projectRole(p.userId, userId, members),
+    projects: projects.map(({ versions, members, user, ...p }) => ({
+      people: [user.name, ...members.map((m) => m.user!.name)].map((name) =>
+        name
+          .trim()
+          .split(/\s+/)
+          .slice(0, 2)
+          .map((word) => word[0])
+          .join("")
+          .toUpperCase(),
+      ),
+      role: projectRole(
+        p.userId,
+        userId,
+        members.filter((m) => m.userId === userId),
+      ),
       ...p,
       tables: (versions[0].config as unknown[]).length,
+      summary: (versions[0].config as unknown as z.infer<typeof schema>).map(
+        ({ id, name, count, x, y, columns }) => ({
+          id,
+          name,
+          count,
+          x,
+          y,
+          refs: columns.flatMap((c) => (c.ref ? [c.ref] : [])),
+        }),
+      ),
     })),
     rows: totals._sum.rows ?? 0,
     runs: totals._count,
@@ -151,7 +181,14 @@ app.put("/api/projects/:id/schema", async (req, res) => {
 app.get("/api/generations", async (req, res) => {
   res.json(
     await db.generation.findMany({
-      where: { version: { project: access(uid(req)) } },
+      where: {
+        version: {
+          project: {
+            ...access(uid(req)),
+            id: z.string().optional().parse(req.query.projectId),
+          },
+        },
+      },
       orderBy: { createdAt: "desc" },
       take: 100,
       include: {
@@ -305,11 +342,57 @@ app.post(
         .send(output);
     }
     const preview = req.path.endsWith("/preview");
+    // Walk from the most connected child to its parents before limiting the preview.
+    // Each card shows one actual record, including parents outside the first 20.
+    const linked: Record<
+      string,
+      { index: number; row: (typeof data)[string][number] }
+    > = Object.create(null);
+    if (preview && req.query.linked === "1") {
+      const keys = (t: (typeof tables)[number]) =>
+        t.columns.filter((c) => c.ref);
+      const visit = (t: (typeof tables)[number], index: number) => {
+        if (linked[t.name] || index < 0) return;
+        const row = data[t.name][index];
+        linked[t.name] = { index, row };
+        for (const col of keys(t)) {
+          const parent = tables.find((p) => p.id === col.ref);
+          if (!parent || linked[parent.name] || row[col.name] == null) continue;
+          const parts = col.group
+            ? keys(t).filter(
+                (c) => c.group === col.group && c.ref === parent.id,
+              )
+            : [col];
+          const pairs = parts.map((c) => [
+            c.name,
+            c.target
+              ? parent.columns.find((x) => x.id === c.target)!.name
+              : parent.columns[0].name,
+          ]);
+          visit(
+            parent,
+            data[parent.name].findIndex((record) =>
+              pairs.every(([a, b]) => row[a] === record[b]),
+            ),
+          );
+        }
+      };
+      for (const t of [...tables].sort(
+        (a, b) => keys(b).length - keys(a).length,
+      ))
+        visit(t, 0);
+    }
     if (preview) for (const k in data) data[k] = data[k].slice(0, 20);
     if (Buffer.byteLength(JSON.stringify(data)) > 4000000)
       throw new Problem("Dataset exceeds 4 MB. Reduce the row count.");
     if (!preview) await record();
-    res.json({ data, rows, duration, preview });
+    res.json({
+      data,
+      rows,
+      duration,
+      preview,
+      linked: preview && req.query.linked === "1" ? linked : undefined,
+    });
   },
 );
 const errors: ErrorRequestHandler = (err, req, res, next) => {

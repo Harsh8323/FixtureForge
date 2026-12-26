@@ -14,7 +14,7 @@ test("build a relationship from scratch, pan and move a table", async ({
   await page.mouse.move(before.x + 320, before.y + 120, { steps: 8 });
   await page.mouse.up();
   expect((await handle.boundingBox())!.x).toBeGreaterThan(before.x + 150);
-  await order.getByText("Add column").click();
+  await order.getByRole("button", { name: "Add column" }).click();
   await page.getByLabel("Column name").fill("user_id");
   await page.locator(".inspector select").first().selectOption("Reference");
   await page.locator(".inspector select").last().selectOption("users");

@@ -8,7 +8,7 @@ import {
   type ReactNode,
   type Ref,
 } from "react";
-import { Maximize, Minus, Plus } from "lucide-react";
+import { Minus, Plus } from "lucide-react";
 import "./schema-viewport.css";
 
 const MIN_ZOOM = 0.025;
@@ -37,6 +37,8 @@ export function SchemaViewport({
   onFit,
   onPinchStart,
   onBackgroundPointerDown,
+  beforeZoom,
+  afterZoom,
   children,
 }: {
   ref: Ref<SchemaViewportHandle>;
@@ -45,6 +47,8 @@ export function SchemaViewport({
   onFit: () => void;
   onPinchStart: () => void;
   onBackgroundPointerDown: (event: ReactPointerEvent) => void;
+  beforeZoom: ReactNode;
+  afterZoom: ReactNode;
   children: ReactNode;
 }) {
   const canvas = useRef<HTMLDivElement>(null);
@@ -269,7 +273,8 @@ export function SchemaViewport({
           <div className="plane">{children}</div>
         </div>
       </div>
-      <div className="tools" role="group" aria-label="Schema zoom controls">
+      <div className="tools" role="group" aria-label="Schema controls">
+        {beforeZoom}
         <span id="schema-zoom-help" className="sr-only">
           Scroll or pinch over the canvas to zoom. Drag to pan. You can also use
           the zoom buttons.
@@ -283,7 +288,14 @@ export function SchemaViewport({
         >
           <Minus />
         </button>
-        <span className="schemaZoomValue">{Math.round(zoom * 100)}%</span>
+        <button
+          title="Fit schema"
+          aria-label="Fit schema"
+          className="schemaZoomValue"
+          onClick={onFit}
+        >
+          {Math.round(zoom * 100)}%
+        </button>
         <button
           className="icon"
           title="Zoom in"
@@ -293,14 +305,8 @@ export function SchemaViewport({
         >
           <Plus />
         </button>
-        <button
-          title="Fit schema"
-          aria-label="Fit schema"
-          className="icon"
-          onClick={onFit}
-        >
-          <Maximize />
-        </button>
+        <i className="separator" />
+        {afterZoom}
       </div>
     </>
   );

@@ -13,7 +13,7 @@ test("scroll reveal shows live tables and opens the same seed in the editor", as
   await preview.getByText("Seed 42").click();
   await expect(preview.getByText("Seed 43")).toBeVisible();
   await preview.getByText("Open editor").click();
-  await expect(page.locator(".status")).toContainText("Seed 43");
+  await expect(page.getByLabel("Generation seed")).toHaveValue("43");
 });
 
 test("phone navigation and FAQ work with reduced motion", async ({ page }) => {

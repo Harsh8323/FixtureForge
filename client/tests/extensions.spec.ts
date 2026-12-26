@@ -6,6 +6,11 @@ test("paste SQL, undo, redo, configure weights and computed amounts", async ({
     page.getByRole("button", { name, exact: true });
   await page.goto("/");
   await page.getByText("Try playground").click();
+  await page
+    .getByTitle("More actions")
+    .filter({ visible: true })
+    .first()
+    .click();
   await button("Import SQL / Prisma").click();
   await page
     .getByLabel("SQL schema")
@@ -20,10 +25,8 @@ test("paste SQL, undo, redo, configure weights and computed amounts", async ({
   await page.keyboard.press("Control+Shift+z");
   await expect(page.locator(".entity")).toHaveCount(1);
   await page.locator(".entity").getByText("status", { exact: true }).click();
-  await page.getByLabel("Weighted distribution").check();
-  await page.getByLabel("paid (%)").fill("100");
-  await page.getByLabel("void (%)").fill("0");
-  await page.getByText("Add column", { exact: true }).click();
+  await page.getByLabel("Values", { exact: true }).fill("paid 100, void 0");
+  await page.getByRole("button", { name: "Add column" }).click();
   await page.getByLabel("Column name").fill("total");
   await page.locator(".inspector select").first().selectOption("Computed");
   await page.getByLabel("Left column").selectOption({ label: "price" });
@@ -56,6 +59,11 @@ test("issue, use and revoke a key for a saved project", async ({
   await (await import("./verify")).verifyLocal(page);
   await button("Save project").last().click();
   await expect(page.getByText("✓ Saved")).toBeVisible();
+  await page
+    .getByTitle("More actions")
+    .filter({ visible: true })
+    .first()
+    .click();
   await button("API keys").click();
   await page.getByLabel("Key name").fill("local");
   await button("Create key").click();
@@ -73,6 +81,11 @@ test("issue, use and revoke a key for a saved project", async ({
   expect((await generate()).status()).toBe(401);
   await page.getByTitle("Close keys").click();
   await button("Back").click();
+  await page
+    .getByLabel("Project actions")
+    .filter({ visible: true })
+    .first()
+    .click();
   await button("Delete").click();
   await button("Delete permanently").click();
   await expect(page.locator(".entry")).toHaveCount(0);

@@ -1,6 +1,7 @@
 import "./style.css";
 import "./orbit.css";
 import "./workspace.css";
+import "./studio.css";
 export const metadata = {
   title: "FixtureForge — Relational test data",
   description:

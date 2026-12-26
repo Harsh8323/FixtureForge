@@ -1,3 +1,4 @@
+import { Badge, cell, DataView, Runs, useSamples } from "./studio-data";
 import { useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { SchemaViewport, type SchemaViewportHandle } from "./schema-viewport";
@@ -15,21 +16,19 @@ import {
 } from "lucide-react";
 import {
   ArrowLeft,
-  ArrowRight,
   Check,
   ChevronLeft,
   ChevronRight,
-  Database,
   Download,
   Eye,
-  GripVertical,
+  Dices,
+  Network,
+  Ellipsis,
   KeyRound,
   Link2,
-  Play,
   Plus,
   Save,
   Settings2,
-  Shuffle,
   Table2,
   Trash2,
   X,
@@ -48,6 +47,77 @@ import {
   Result,
 } from "./model";
 
+// Expand the existing saved layout without modifying projects on load.
+const cardX = (t: Table) => 1200 + t.x * 1.32;
+const cardY = (t: Table) => 1000 + t.y * 1.08;
+const cardWidth = 310;
+const colorFor = (i: number) => colors[i % colors.length];
+function sampleText(value: unknown) {
+  const text = cell(value);
+  if (/^[a-f0-9]{8}-[a-f0-9]{4}-/i.test(text)) return text.slice(0, 8);
+  return text.replace(/^(\d{4}-\d\d-\d\d)T/, "$1 ");
+}
+type Point = [number, number];
+// Round each corner without overshooting short horizontal or vertical segments.
+function connector(points: Point[]) {
+  const path = ["M", ...points[0]];
+  const distance = (a: Point, b: Point) => Math.hypot(a[0] - b[0], a[1] - b[1]);
+  for (let i = 1; i < points.length - 1; i++) {
+    const current = points[i],
+      prev = points[i - 1],
+      next = points[i + 1];
+    const r = Math.min(
+      10,
+      distance(current, prev) / 2,
+      distance(current, next) / 2,
+    );
+    const approach = (p: Point) =>
+      current.map((v, k) => v + Math.sign(p[k] - v) * r);
+    path.push("L", ...approach(prev), "Q", ...current, ...approach(next));
+  }
+  return [...path, "L", ...points[points.length - 1]].join(" ");
+}
+function routeWire(
+  tables: Table[],
+  a: number,
+  y: number,
+  m: number,
+  v: number,
+  b: number,
+) {
+  const direct: Point[] = [
+    [a, y],
+    [m, y],
+    [m, v],
+    [b, v],
+  ];
+  // Use the gap above or below an intervening card when crossing columns.
+  if (Math.abs(b - a) < cardWidth + 60) return connector(direct);
+  const lo = Math.min(a, b),
+    hi = Math.max(a, b);
+  const between = tables.filter(
+    (t) => cardX(t) > lo && cardX(t) + cardWidth < hi,
+  );
+  const bottom = (t: Table) => cardY(t) + 60 + t.columns.length * 32;
+  const clear = (lane: number) =>
+    between.every((t) => lane < cardY(t) - 10 || lane > bottom(t) + 10);
+  if (clear(y) && clear(v)) return connector(direct);
+  const lanes = between
+    .flatMap((t) => [cardY(t) - 19, bottom(t) + 19])
+    .filter(clear);
+  const cost = (lane: number) => Math.abs(lane - y) + Math.abs(lane - v);
+  const lane = lanes.sort((a, b) => cost(a) - cost(b))[0];
+  if (lane === undefined) return connector(direct);
+  const stub = Math.sign(b - a) * 28;
+  return connector([
+    [a, y],
+    [a + stub, y],
+    [a + stub, lane],
+    [b - stub, lane],
+    [b - stub, v],
+    [b, v],
+  ]);
+}
 type Props = {
   logged: boolean;
   loginAI: () => void;
@@ -85,12 +155,24 @@ export default function Editor({
     { tables, seed } = doc;
   const viewer = doc.role === "viewer",
     owner = doc.role === "owner";
-  const [tid, select] = useState(tables[0].id),
-    [cid, focus] = useState(tables[0].columns[1]?.id || "pk"),
+  const start =
+    doc.name === "Storefront checkout"
+      ? (tables.find((t) => t.id === "orders") ?? tables[0])
+      : tables[0];
+  const [tid, select] = useState(start.id),
+    [cid, focus] = useState(
+      start.columns.find((c) => c.id === "status")?.id ??
+        start.columns[1]?.id ??
+        start.columns[0].id,
+    ),
     [drawer, panel] = useState("");
+  const [viewTab, switchTab] = useState("Schema"),
+    [mode, setMode] = useState("Sample");
+  const samples = useSamples(doc, viewTab === "Data");
   const viewport = useRef<SchemaViewportHandle>(null);
   const cancelDrag = useRef<(() => void) | null>(null);
   useEffect(() => () => cancelDrag.current?.(), []);
+  const [menu, showMenu] = useState(false);
   const [overlay, open] = useState("");
   useEffect(() => {
     if (openAI) {
@@ -98,6 +180,27 @@ export default function Editor({
       consumed();
     }
   }, [openAI]);
+  useEffect(() => {
+    if (!menu) return;
+    const close = (e: PointerEvent) => {
+      if (!(e.target as Element).closest(".stageActions,.menuTrigger"))
+        showMenu(false);
+    };
+    const escape = (e: KeyboardEvent) => {
+      if (e.key === "Escape") showMenu(false);
+    };
+    document.addEventListener("pointerdown", close);
+    document.addEventListener("keydown", escape);
+    return () => {
+      document.removeEventListener("pointerdown", close);
+      document.removeEventListener("keydown", escape);
+    };
+  }, [menu]);
+  useEffect(() => {
+    if (tables.length > 15 || viewTab !== "Schema") return;
+    const frame = requestAnimationFrame(() => fit());
+    return () => cancelAnimationFrame(frame);
+  }, [overlay === "ai"]);
   const changes = useQuery<{ role: string; revision: number }>({
     queryKey: ["revision", doc.id],
     queryFn: () => api("projects/" + doc.id + "/revision"),
@@ -129,11 +232,12 @@ export default function Editor({
   const t = tables.find((t) => t.id === tid) ?? tables[0],
     c = t.columns.find((c) => c.id === cid) ?? t.columns[0];
   const [search, filter] = useState("");
+  const tableColors = new Map(tables.map((tab, i) => [tab.id, colorFor(i)]));
   const tableMap = new Map(tables.map((tab) => [tab.id, tab]));
-  const canvasWidth = Math.max(4300, ...tables.map((tab) => tab.x + 500));
+  const canvasWidth = Math.max(4300, ...tables.map((tab) => cardX(tab) + 1200));
   const canvasHeight = Math.max(
     5150,
-    ...tables.map((tab) => tab.y + tab.columns.length * 32 + 400),
+    ...tables.map((tab) => cardY(tab) + tab.columns.length * 32 + 1000),
   );
   const primary = (tab: Table, col: Column) =>
     tab.prisma ? tab.prisma.primary.includes(col.id) : col === tab.columns[0];
@@ -176,9 +280,10 @@ export default function Editor({
     const el = view.element()!;
     const targetZoom = Math.max(view.zoom(), 0.8);
     view.setView(targetZoom, {
-      left: (table.x + 120) * targetZoom - el.clientWidth / 2,
+      left: (cardX(table) + cardWidth / 2) * targetZoom - el.clientWidth / 2,
       top:
-        (table.y + (column ? 60 + 32 * table.columns.indexOf(column) : 90)) *
+        (cardY(table) +
+          (column ? 69 + 32 * table.columns.indexOf(column) : 90)) *
           targetZoom -
         el.clientHeight / 2,
       behavior: matchMedia("(prefers-reduced-motion: reduce)").matches
@@ -189,17 +294,38 @@ export default function Editor({
   function fit(source = tables) {
     const view = viewport.current!;
     const el = view.element()!;
-    const width = Math.max(...source.map((t) => t.x + 270)),
-      height = Math.max(
-        ...source.map((t) => t.y + 105 + t.columns.length * 32),
-      );
-    view.setView(
-      Math.min(el.clientWidth / width, el.clientHeight / height, 1.25),
-      { left: 0, top: 0 },
+    if (!el.clientWidth) return;
+    const left = Math.min(...source.map(cardX)),
+      top = Math.min(...source.map(cardY));
+    const width = Math.max(...source.map(cardX)) + cardWidth - left;
+    const height =
+      Math.max(...source.map((t) => cardY(t) + 60 + t.columns.length * 32)) -
+      top;
+    const room = el.clientHeight - (el.clientWidth < 660 ? 118 : 84);
+    const scale = Math.max(
+      0.025,
+      Math.min((el.clientWidth - 92) / width, (room - 52) / height, 1),
     );
+    view.setView(scale, {
+      left: (left + width / 2) * scale - el.clientWidth / 2,
+      top: (top + height / 2) * scale - room / 2,
+    });
+  }
+  function arrange() {
+    const cols = Math.ceil(Math.sqrt(tables.length * 1.4));
+    const heights = Array(cols).fill(40);
+    const next = tables.map((tab, i) => {
+      const col = i % cols;
+      const y = heights[col];
+      heights[col] += 100 + 32 * tab.columns.length;
+      return { ...tab, x: 40 + col * 316, y };
+    });
+    dispatch(patch({ tables: next }));
+    requestAnimationFrame(() => fit(next));
   }
   useEffect(() => {
-    if (tables.length > 15) viewport.current?.setView(0.8, { left: 0, top: 0 });
+    if (tables.length > 15)
+      viewport.current?.setView(0.8, { left: 950, top: 785 });
     else fit();
   }, []);
   async function persist() {
@@ -266,18 +392,35 @@ export default function Editor({
       id: uid(),
       name: freeName("table_", tables),
       count: 100,
-      x: Math.min(
+      x: clamp(
+        Math.round(
+          ((el.scrollLeft + el.clientWidth / 2) / zoom - 1200) / 1.32,
+        ) +
+          tables.length * 8,
+        0,
         16000,
-        Math.round(el.scrollLeft / zoom) + 70 + (tables.length % 10) * 12,
       ),
-      y: Math.min(
+      y: clamp(
+        Math.round(
+          ((el.scrollTop + el.clientHeight / 2) / zoom - 1000) / 1.08,
+        ) + 30,
+        0,
         60000,
-        Math.round(el.scrollTop / zoom) + 65 + (tables.length % 10) * 15,
       ),
       columns: [pk],
     };
     dispatch(patch({ tables: [...tables, next] }));
     pick(next);
+    panel("table");
+    requestAnimationFrame(() => {
+      if (matchMedia("(min-width:981px)").matches) {
+        center(next);
+        panel("table");
+      }
+      document
+        .querySelector<HTMLInputElement>('.inspector [aria-label="Table name"]')
+        ?.select();
+    });
   }
   function addColumn(table: Table) {
     const col = {
@@ -334,6 +477,7 @@ export default function Editor({
       lastY = table?.y;
     if (table) {
       select(table.id);
+      if (drawer === "closed") panel("");
       history.drag.current = {};
     }
     function render() {
@@ -342,8 +486,8 @@ export default function Editor({
         el.scrollTo({ left: left - dx, top: top - dy, behavior: "instant" });
         return;
       }
-      const x = clamp(Math.round(table.x + dx / zoom), 0, 16000);
-      const y = clamp(Math.round(table.y + dy / zoom), 0, 60000);
+      const x = clamp(Math.round(table.x + dx / zoom / 1.32), 0, 16000);
+      const y = clamp(Math.round(table.y + dy / zoom / 1.08), 0, 60000);
       if (x === lastX && y === lastY) return;
       lastX = x;
       lastY = y;
@@ -394,6 +538,11 @@ export default function Editor({
         : column.kind;
     return (types.data?.[kind] ?? kind) + (column.list ? "[]" : "");
   }
+  function sampleValue(tab: Table, col: Column) {
+    return (samples.linked?.[tab.name]?.row ?? samples.data?.[tab.name]?.[0])?.[
+      col.name
+    ];
+  }
   const [hovered, highlight] = useState("");
   const endpoints = new Set<Column>();
   const relations: {
@@ -443,14 +592,19 @@ export default function Editor({
         endpoints.add(col);
         endpoints.add(dest);
       }
-      const near = Math.abs(parent.x - tab.x) < 250;
-      const a = tab.x + (near || tab.x < parent.x ? 240 : 0),
-        b = parent.x + (near || tab.x > parent.x ? 240 : 0),
-        y = tab.y + (col ? 60 + tab.columns.indexOf(col) * 32 : 22),
-        v = parent.y + (dest ? 60 + parent.columns.indexOf(dest) * 32 : 22);
+      const near = Math.abs(cardX(parent) - cardX(tab)) < cardWidth + 10;
+      const a = cardX(tab) + (near || tab.x < parent.x ? cardWidth : 0),
+        b = cardX(parent) + (near || tab.x > parent.x ? cardWidth : 0),
+        y = cardY(tab) + (col ? 69 + tab.columns.indexOf(col) * 32 : 26),
+        v =
+          cardY(parent) + (dest ? 69 + parent.columns.indexOf(dest) * 32 : 26);
       const m = near ? Math.max(a, b) + 32 + (total % 4) * 7 : (a + b) / 2;
-      const color = focused ? "var(--violet)" : colors[i % 5];
+      const color =
+        drawer === "tables" || focused || adjacent
+          ? colorFor(tables.indexOf(parent))
+          : "var(--wire)";
       const side = near || tab.x > parent.x ? 1 : -1;
+      const tip = near ? 1 : -side;
       (active ? foreground : links).push(
         <g
           key={id}
@@ -465,42 +619,22 @@ export default function Editor({
             vectorEffect="non-scaling-stroke"
             strokeLinejoin="round"
             strokeDasharray={implicit ? "6 5" : undefined}
-            d={
-              near
-                ? "M" + a + " " + y + " H" + m + " V" + v + " H" + b
-                : "M" +
-                  a +
-                  " " +
-                  y +
-                  " C" +
-                  m +
-                  " " +
-                  y +
-                  " " +
-                  m +
-                  " " +
-                  v +
-                  " " +
-                  b +
-                  " " +
-                  v
-            }
+            d={routeWire(tables, a, y, m, v, b)}
             fill="none"
-            strokeWidth={focused ? 3 : adjacent ? 2.3 : 1.6}
+            strokeWidth={focused ? 2.6 : adjacent ? 2 : 1.45}
           />
-          <g transform={`translate(${a} ${y})`}>
-            <circle className="wireTip" r={4} />
-          </g>
-          <g transform={`translate(${b} ${v})`}>
-            {implicit ? (
-              <circle className="wireTip" r={4} />
-            ) : (
-              <polygon
-                className="wireTip"
-                points={`0,0 ${side * 10},-5 ${side * 10},5`}
-              />
-            )}
-          </g>
+          <polyline
+            points={[a, y - 5, a + tip * 8, y, a, y + 5].join(" ")}
+            strokeWidth="2"
+            fill="none"
+          />
+          <line
+            x1={b + side * 7}
+            x2={b + side * 7}
+            y1={v - 6}
+            y2={v + 6}
+            strokeWidth="2"
+          />
         </g>,
       );
     }
@@ -517,8 +651,21 @@ export default function Editor({
       if (parent) connect(parent, edge.field, edge.target);
     }
   });
+  const more = (
+    <button
+      className="icon menuTrigger"
+      title="More actions"
+      aria-expanded={menu}
+      onClick={() => showMenu(!menu)}
+    >
+      <Ellipsis />
+    </button>
+  );
+  const overview = drawer === "tables";
+  const detail = drawer === "table";
+  const adjacentTables = new Set(relations.map((r) => r.to.id));
   return (
-    <div className="editor">
+    <div className={"studio editor" + (overlay === "ai" ? " asking" : "")}>
       <div className="toolbar">
         <button
           title="Back"
@@ -533,47 +680,92 @@ export default function Editor({
         >
           <ArrowLeft />
         </button>
-        <b>{doc.name}</b>
-        <small>
-          {doc.id
-            ? saving
+        <b className="projectTitle" title={doc.name}>
+          {doc.name}
+        </b>
+        {doc.id ? (
+          <button
+            className="icon saveIcon"
+            aria-label={viewer ? "View only" : "Save"}
+            disabled={saving || busy || viewer}
+            onClick={() => persist()}
+          >
+            {saving
               ? "Saving…"
               : saved.current === tables
                 ? "✓ Saved"
-                : "Unsaved"
-            : "Playground"}
-        </small>
+                : "Unsaved"}
+          </button>
+        ) : (
+          <small className="saveStatus">Playground</small>
+        )}
+        <div className="segment studioTabs">
+          {["Schema", "Data", "Runs"].map((label) => (
+            <button
+              key={label}
+              aria-pressed={label === viewTab}
+              onClick={() => {
+                showMenu(false);
+                if (overlay === "ai") open("");
+                switchTab(label);
+              }}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
         <div className="spacer" />
-        {theme}
-        <button
-          className="btn"
-          disabled={saving || busy || viewer}
-          onClick={() => (doc.id ? persist() : save())}
-        >
-          <Save />
-          {viewer
-            ? "View only"
-            : doc.id
-              ? "Save"
-              : logged
-                ? "Save project"
-                : "Sign in to save"}
-        </button>
-        <button
-          className="btn"
-          disabled={busy || saving}
-          onClick={() => generate(true)}
-        >
-          <Eye />
-          Preview
-        </button>
+        <label className="seedControl">
+          Seed
+          <input
+            aria-label="Generation seed"
+            type="number"
+            min={0}
+            max={2147483647}
+            value={seed}
+            onChange={(e) => dispatch(patch({ seed: +e.target.value }))}
+            style={{ width: Math.max(58, 22 + String(seed).length * 9) }}
+          />
+        </label>
+        {!doc.id && (
+          <button
+            className="btn saveDoc"
+            aria-label={logged ? "Save project" : "Sign in to save"}
+            onClick={save}
+            disabled={busy || saving}
+          >
+            <Save />
+            {logged ? "Save project" : "Sign in to save"}
+          </button>
+        )}
+        {doc.id && owner && (
+          <button
+            className="btn shareBtn"
+            title="Add Collaborator"
+            aria-label="Add Collaborator"
+            onClick={() => open("share")}
+          >
+            <Users />
+            <span>Share</span>
+          </button>
+        )}
+        {doc.id && doc.role && (
+          <small className="studioRole">{roleLabel(doc.role)}</small>
+        )}
         <button
           className="primary"
+          aria-label="Generate data"
           disabled={busy || saving}
           onClick={() => generate(false)}
         >
-          <Play />
-          {busy ? "Working…" : "Generate data"}
+          <Download />
+          {busy ? (
+            "Working…"
+          ) : (
+            <>
+              Generate<span className="sr-only"> data</span>
+            </>
+          )}
         </button>
       </div>
       {(outdated || changes.isError) && (
@@ -591,58 +783,6 @@ export default function Editor({
           )}
         </div>
       )}
-      <div className="editorActions">
-        {doc.id && owner && (
-          <button onClick={() => open("share")}>
-            <Users />
-            Add Collaborator
-          </button>
-        )}
-        {doc.id && doc.role && <b>{roleLabel(doc.role)}</b>}
-        {!viewer && (
-          <>
-            <button
-              className="icon"
-              aria-label="Undo"
-              title="Undo (Ctrl+Z)"
-              disabled={!history.past || busy}
-              onClick={history.undo}
-            >
-              <Undo2 />
-            </button>
-            <button
-              className="icon"
-              aria-label="Redo"
-              title="Redo (Ctrl+Shift+Z)"
-              disabled={!history.future || busy}
-              onClick={history.redo}
-            >
-              <Redo2 />
-            </button>
-            <button onClick={() => open("sql")} disabled={busy || saving}>
-              <FileCode2 />
-              Import SQL / Prisma
-            </button>
-            <button
-              className="link"
-              onClick={() => (logged ? open("ai") : loginAI())}
-              disabled={busy || saving}
-            >
-              <Sparkles />
-              Generate with AI
-            </button>
-          </>
-        )}
-        {(!doc.id || owner) && (
-          <button
-            title={doc.id ? "Manage API keys" : "Save a project to create keys"}
-            onClick={() => (doc.id ? open("keys") : save())}
-          >
-            <KeySquare />
-            API keys
-          </button>
-        )}
-      </div>
       {overlay === "share" && doc.id && owner && (
         <Share name={doc.name} id={doc.id} close={() => open("")} />
       )}
@@ -652,11 +792,11 @@ export default function Editor({
           apply={(next) => {
             dispatch(patch({ tables: next }));
             pick(next[0], next[0].columns[1] ?? next[0].columns[0], false);
-            panel("");
+            panel(next.length > 10 ? "tables" : "");
             open("");
             filter("");
             if (next.length > 15)
-              viewport.current?.setView(0.8, { left: 0, top: 0 });
+              viewport.current?.setView(0.8, { left: 950, top: 785 });
             else fit(next);
           }}
         />
@@ -664,404 +804,698 @@ export default function Editor({
       {overlay === "keys" && doc.id && (
         <Keys id={doc.id} close={() => open("")} />
       )}
-      <div className="mobilebar">
-        <button onClick={() => panel(drawer === "tables" ? "" : "tables")}>
-          <Table2 /> Tables
-        </button>
-        <button onClick={() => panel(drawer === "settings" ? "" : "settings")}>
-          <Settings2 /> Settings
-        </button>
-      </div>
-      <div className="work">
-        <aside className={drawer === "tables" ? "open" : ""}>
-          <div className="row">
-            <h3>Tables ({tables.length})</h3>
-            <div className="spacer" />
-            <button
-              title="Add table"
-              className="icon"
-              disabled={viewer || tables.length >= 150}
-              onClick={addTable}
-            >
-              <Plus />
-            </button>
-          </div>
-          {tables.length > 10 && (
-            <input
-              placeholder="Find table"
-              aria-label="Find table"
-              value={search}
-              onChange={(e) => filter(e.target.value)}
-            />
-          )}
-          {tables.map(
-            (tab, i) =>
-              (tables.length <= 10 ||
-                [tab.name, tab.id].some((x) =>
-                  x.toLowerCase().includes(search.toLowerCase()),
-                )) && (
-                <button
-                  title={tab.name}
-                  key={tab.id}
-                  className={"tablelink " + (tab.id === t.id ? "active" : "")}
-                  onClick={() => center(tab)}
-                >
-                  <Table2 style={{ color: colors[i % 5] }} />
-                  <span>{tab.name}</span>
-                  <small>{tab.count}</small>
-                </button>
-              ),
-          )}
-          <div className="seed">
-            <label>
-              Generation seed
-              <div className="row">
-                <input
-                  type="number"
-                  min={0}
-                  max={2147483647}
-                  value={seed}
-                  onChange={(e) => dispatch(patch({ seed: +e.target.value }))}
-                />
-                <button
-                  className="icon"
-                  title="Randomize seed"
-                  onClick={() =>
-                    dispatch(
-                      patch({ seed: Math.floor(Math.random() * 2147483647) }),
-                    )
-                  }
-                >
-                  <Shuffle />
-                </button>
-              </div>
-            </label>
-            <small>Use the same seed to reproduce your dataset.</small>
-          </div>
-        </aside>
-        <div className="stage">
-          <SchemaViewport
-            ref={viewport}
-            width={canvasWidth}
-            height={canvasHeight}
-            onBackgroundPointerDown={(e) => drag(e)}
-            onPinchStart={() => cancelDrag.current?.()}
-            onFit={() => fit()}
+      {viewTab === "Data" && (
+        <DataView
+          doc={doc}
+          data={samples.data}
+          error={samples.error}
+          initial={t}
+        />
+      )}
+      {viewTab === "Runs" && <Runs doc={doc} save={save} />}
+      <div className="schemaSpace" hidden={viewTab !== "Schema"}>
+        <div className="mobilebar">
+          <button onClick={() => panel(drawer === "tables" ? "" : "tables")}>
+            <Table2 /> Tables
+          </button>
+          <button
+            onClick={() => panel(drawer === "settings" ? "" : "settings")}
           >
-            <svg className="wires" width={canvasWidth} height={canvasHeight}>
-              {links}
-            </svg>
-            {foreground.length > 0 && (
-              <svg
-                className="wires foreground"
-                width={canvasWidth}
-                height={canvasHeight}
-              >
-                {foreground}
-              </svg>
-            )}
-            {tables.map((tab, i) => (
-              <div
-                className={"entity " + (tab === t ? "selected" : "")}
-                key={tab.id}
-                style={
-                  {
-                    left: tab.x,
-                    top: tab.y,
-                    "--accent": colors[i % 5],
-                  } as React.CSSProperties
-                }
-                onPointerDown={(e) => e.stopPropagation()}
-              >
-                <div
-                  className="handle"
-                  data-draggable={viewer ? undefined : ""}
-                  onPointerDown={(e) => drag(e, tab)}
-                  onDoubleClick={() => pick(tab)}
-                >
-                  <Table2 />
-                  <b>{tab.name}</b>
-                  <small>{tab.count}</small>
-                  <GripVertical />
-                </div>
-                {tab.columns.map((col, n) => (
-                  <button
-                    className={
-                      col === c ? "picked" : endpoints.has(col) ? "related" : ""
-                    }
-                    key={col.id}
-                    onClick={() => pick(tab, col)}
-                  >
-                    {primary(tab, col) ? (
-                      <KeyRound color="#d59221" />
-                    ) : col.ref ? (
-                      <Link2 color={colors[i % 5]} />
-                    ) : (
-                      <span className="dot" />
-                    )}
-                    <span>{col.name}</span>
-                    <code>{sqlType(col)}</code>
-                  </button>
-                ))}
-                <button
-                  className="addfield"
-                  disabled={viewer || tab.columns.length >= 128}
-                  onClick={() => addColumn(tab)}
-                >
-                  <Plus />
-                  Add column
-                </button>
-              </div>
-            ))}
-          </SchemaViewport>
+            <Settings2 /> Settings
+          </button>
         </div>
-        <aside className={"inspector " + (drawer === "settings" ? "open" : "")}>
-          <div className="row">
-            <h3>Table settings</h3>
-            <div className="spacer" />
-            <button
-              className="icon danger"
-              title="Delete table"
-              disabled={viewer || tables.length === 1}
-              onClick={remove}
-            >
-              <Trash2 />
-            </button>
-            <button
-              className="icon mobile"
-              title="Close settings"
-              onClick={() => panel("")}
-            >
-              <X />
-            </button>
-          </div>
-          <label>
-            Table name
-            <input
-              disabled={viewer}
-              value={t.name}
-              onChange={(e) => update({ name: e.target.value })}
-            />
-          </label>
-          <label>
-            Rows
-            <input
-              disabled={viewer}
-              type="number"
-              min={1}
-              max={10000}
-              value={t.count || ""}
-              onChange={(e) => update({ count: +e.target.value })}
-            />
-          </label>
-          {relations.length > 0 && (
-            <details className="relations" open key={t.id}>
-              <summary>Connections ({relations.length})</summary>
-              <div onMouseLeave={() => highlight("")}>
-                {relations.map((edge) => (
-                  <button
-                    key={edge.id}
-                    className={edge.active ? "focused" : ""}
-                    onMouseEnter={() => highlight(edge.id)}
-                    onFocus={() => highlight(edge.id)}
-                    onBlur={() => highlight("")}
-                    onClick={() => {
-                      highlight("");
-                      filter("");
-                      center(edge.to, edge.column);
-                    }}
-                  >
-                    <small>{edge.description}</small>
-                    {edge.label}
-                  </button>
-                ))}
-              </div>
-            </details>
-          )}
-          <hr />
-          <fieldset disabled={viewer}>
+        <div className="work">
+          <aside
+            className={"tableDrawer " + (drawer === "tables" ? "open" : "")}
+          >
             <div className="row">
-              <h3>Column settings</h3>
+              <h3>Tables</h3>
+              <small>{rows(tables).toLocaleString()} rows</small>
               <div className="spacer" />
+              {more}
               <button
-                title="Delete column"
-                className="icon danger"
-                disabled={
-                  fixed ||
-                  t.columns.length === 1 ||
-                  t.prisma?.unique.some((k) => k.includes(c.id))
-                }
-                onClick={() => {
-                  update({ columns: t.columns.filter((x) => x.id !== c.id) });
-                  focus("pk");
-                }}
+                title="Close tables"
+                className="icon"
+                onClick={() => panel("")}
               >
-                <Trash2 />
+                <X />
               </button>
             </div>
-            <label>
-              Column name
+            {tables.length > 10 && (
               <input
-                value={c.name}
-                onChange={(e) => edit({ name: e.target.value })}
+                placeholder="Find table"
+                aria-label="Find table"
+                value={search}
+                onChange={(e) => filter(e.target.value)}
               />
-            </label>
-            <label>
-              Generator
-              <select
-                value={c.kind}
-                disabled={fixed}
-                onChange={(e) => edit({ kind: e.target.value }, true)}
-              >
-                {Object.keys(types.data ?? { [c.kind]: "" }).map((k) => (
-                  <option key={k}>{k}</option>
-                ))}
-              </select>
-            </label>
-            {types.error && <p className="danger">{types.error.message}</p>}
-            <small>
-              {c.target
-                ? "References " +
-                  tableMap.get(c.ref!)?.name +
-                  "." +
-                  tableMap.get(c.ref!)?.columns.find((x) => x.id === c.target)
-                    ?.name
-                : "SQL type · " + sqlType(c)}{" "}
-              {primary(t, c) ? " · Primary key" : ""}
-            </small>
-            {c.kind === "Reference" && (
-              <label>
-                References
-                <select
-                  value={c.ref ?? ""}
-                  onChange={(e) => edit({ ref: e.target.value })}
-                >
-                  <option value="">Choose table</option>
-                  {tables
-                    .filter(
-                      (x) =>
-                        x !== t &&
-                        (!x.prisma ||
-                          (x.prisma.primary.length === 1 &&
-                            primary(x, x.columns[0]) &&
-                            !x.columns[0].target)),
-                    )
-                    .map((x) => (
-                      <option key={x.id} value={x.id}>
-                        {x.name}.{x.columns[0].name}
-                      </option>
-                    ))}
-                </select>
-              </label>
             )}
-            {!c.target && ["Integer", "Decimal"].includes(c.kind) && (
-              <div className="row">
-                <label>
-                  Min
-                  <input
-                    type="number"
-                    value={c.min ?? 1}
-                    onChange={(e) => edit({ min: +e.target.value })}
-                  />
-                </label>
-                <label>
-                  Max
-                  <input
-                    type="number"
-                    value={c.max ?? 100}
-                    onChange={(e) => edit({ max: +e.target.value })}
-                  />
-                </label>
+            {tables.map(
+              (tab, i) =>
+                (tables.length <= 10 ||
+                  [tab.name, tab.id].some((x) =>
+                    x.toLowerCase().includes(search.toLowerCase()),
+                  )) && (
+                  <div key={tab.id} className="overviewRow">
+                    <button
+                      title={tab.name}
+                      className="tablelink"
+                      onClick={() => {
+                        center(tab);
+                        panel("table");
+                      }}
+                    >
+                      <Badge index={i} />
+                      <span>{tab.name}</span>
+                    </button>
+                    <input
+                      type="number"
+                      min={1}
+                      max={10000}
+                      aria-label={tab.name + " rows"}
+                      disabled={viewer}
+                      value={tab.count || ""}
+                      onChange={(e) =>
+                        dispatch(
+                          change({
+                            id: tab.id,
+                            changes: { count: +e.target.value },
+                          }),
+                        )
+                      }
+                    />
+                  </div>
+                ),
+            )}
+            <small>
+              Select a table to change its columns. {total} connections.
+            </small>
+          </aside>
+          <div className="stage">
+            {drawer === "closed" && (
+              <button
+                className="icon restorePanel"
+                title="Show settings"
+                onClick={() => panel("settings")}
+              >
+                <Settings2 />
+              </button>
+            )}
+            {menu && (
+              <div className="stageActions" onClick={() => showMenu(false)}>
+                <button
+                  title="Preview"
+                  className="icon"
+                  aria-label="Preview"
+                  onClick={() => generate(true)}
+                  disabled={busy || saving}
+                >
+                  <Eye />
+                </button>
+                {!viewer && (
+                  <button
+                    title="Import SQL / Prisma"
+                    className="icon"
+                    aria-label="Import SQL / Prisma"
+                    disabled={busy || saving}
+                    onClick={() => open("sql")}
+                  >
+                    <FileCode2 />
+                  </button>
+                )}
+                {(!doc.id || owner) && (
+                  <button
+                    title="API keys"
+                    aria-label="API keys"
+                    className="icon"
+                    onClick={() => (doc.id ? open("keys") : save())}
+                  >
+                    <KeySquare />
+                  </button>
+                )}
+                {theme}
+                <button
+                  className="icon"
+                  title="Browse tables"
+                  onClick={() => panel("tables")}
+                >
+                  <Table2 />
+                </button>
+                {drawer === "closed" && (
+                  <button
+                    title="Show settings"
+                    className="icon"
+                    onClick={() => panel("settings")}
+                  >
+                    <Settings2 />
+                  </button>
+                )}
               </div>
             )}
-            <ExtraFields c={c} t={t} edit={edit} />
-            {["Decimal", "Computed"].includes(c.kind) && (
-              <label>
-                Decimal places
-                <input
-                  type="number"
-                  min={0}
-                  max={4}
-                  value={c.precision ?? 2}
-                  onChange={(e) => edit({ precision: +e.target.value })}
-                />
-              </label>
-            )}
-            {c.kind === "String" && !c.target && (
-              <label>
-                Length
-                <input
-                  type="number"
-                  min={1}
-                  max={64}
-                  value={c.length ?? 10}
-                  onChange={(e) => edit({ length: +e.target.value })}
-                />
-              </label>
-            )}
-            {["Date", "Timestamp"].includes(c.kind) && (
-              <>
-                <label>
-                  Start date
-                  <input
-                    type="date"
-                    value={c.start ?? "2024-01-01"}
-                    onChange={(e) => edit({ start: e.target.value })}
-                  />
-                </label>
-                <label>
-                  End date
-                  <input
-                    type="date"
-                    value={c.end ?? "2026-12-31"}
-                    onChange={(e) => edit({ end: e.target.value })}
-                  />
-                </label>
-              </>
-            )}
-            {["Enum", "Constant"].includes(c.kind) && (
-              <label>
-                {c.kind === "Enum" ? "Values (comma separated)" : "Value"}
-                <input
-                  value={c.values ?? ""}
-                  onChange={(e) =>
-                    edit({ values: e.target.value, weights: undefined })
+            <SchemaViewport
+              ref={viewport}
+              width={canvasWidth}
+              height={canvasHeight}
+              onBackgroundPointerDown={(e) => {
+                if (
+                  e.pointerType === "mouse" &&
+                  e.button === 0 &&
+                  window.innerWidth > 980
+                )
+                  panel("tables");
+                drag(e);
+              }}
+              onPinchStart={() => cancelDrag.current?.()}
+              onFit={() => fit()}
+              beforeZoom={
+                <>
+                  {!viewer && (
+                    <button
+                      className="btn"
+                      title="Add table"
+                      disabled={tables.length >= 150}
+                      onClick={addTable}
+                    >
+                      <Plus /> Table
+                    </button>
+                  )}
+                  <i className="separator" />
+                  {!viewer && (
+                    <>
+                      <button
+                        className="icon"
+                        aria-label="Undo"
+                        title="Undo (Ctrl+Z)"
+                        disabled={!history.past || busy}
+                        onClick={history.undo}
+                      >
+                        <Undo2 />
+                      </button>
+                      <button
+                        className="icon"
+                        aria-label="Redo"
+                        title="Redo (Ctrl+Shift+Z)"
+                        disabled={!history.future || busy}
+                        onClick={history.redo}
+                      >
+                        <Redo2 />
+                      </button>
+                      <button
+                        className="icon"
+                        title="Auto arrange"
+                        onClick={arrange}
+                      >
+                        <Network />
+                      </button>
+                    </>
+                  )}
+                  <div className="segment">
+                    {["Sample", "Types", "Rules"].map((m) => (
+                      <button
+                        key={m}
+                        aria-pressed={mode === m}
+                        onClick={() => setMode(m)}
+                      >
+                        {m}
+                      </button>
+                    ))}
+                  </div>
+                  <button
+                    className="icon"
+                    title="Randomize seed"
+                    onClick={() =>
+                      dispatch(
+                        patch({ seed: Math.floor(Math.random() * 2147483647) }),
+                      )
+                    }
+                  >
+                    <Dices />
+                  </button>
+                  <i className="separator" />
+                </>
+              }
+              afterZoom={
+                <>
+                  {!viewer && (
+                    <button
+                      className="btn aiBtn"
+                      aria-label="Generate with AI"
+                      title="Generate with AI"
+                      onClick={() => {
+                        if (logged) {
+                          panel("tables");
+                          open("ai");
+                        } else loginAI();
+                      }}
+                      disabled={busy || saving}
+                    >
+                      <Sparkles />
+                      Ask AI
+                    </button>
+                  )}
+                </>
+              }
+            >
+              <svg className="wires" width={canvasWidth} height={canvasHeight}>
+                {links}
+              </svg>
+              {foreground.length > 0 && (
+                <svg
+                  className="wires foreground"
+                  width={canvasWidth}
+                  height={canvasHeight}
+                >
+                  {foreground}
+                </svg>
+              )}
+              {tables.map((tab, i) => (
+                <div
+                  className={
+                    "entity " +
+                    (overview
+                      ? ""
+                      : tab === t
+                        ? "selected"
+                        : adjacentTables.has(tab.id)
+                          ? ""
+                          : "distant")
                   }
+                  key={tab.id}
+                  style={
+                    {
+                      left: cardX(tab),
+                      top: cardY(tab),
+                      "--accent": colors[i % 5],
+                    } as React.CSSProperties
+                  }
+                  onPointerDown={(e) => e.stopPropagation()}
+                >
+                  <div
+                    className="handle"
+                    data-draggable={viewer ? undefined : ""}
+                    onPointerDown={(e) => drag(e, tab)}
+                    onClick={() => {
+                      select(tab.id);
+                      panel("table");
+                    }}
+                  >
+                    <Badge index={i} />
+                    <b>{tab.name}</b>
+                    <small>
+                      {mode === "Sample" && samples.data
+                        ? "#" +
+                          (
+                            (samples.linked?.[tab.name]?.index ?? 0) + 1
+                          ).toLocaleString() +
+                          " of "
+                        : ""}
+                      {tab.count.toLocaleString()}
+                    </small>
+                  </div>
+                  {tab.columns.map((col) => (
+                    <button
+                      className={
+                        !overview && !detail && col === c
+                          ? "picked"
+                          : endpoints.has(col)
+                            ? "related"
+                            : ""
+                      }
+                      key={col.id}
+                      onClick={() => pick(tab, col)}
+                    >
+                      {primary(tab, col) ? (
+                        <KeyRound color="var(--muted)" />
+                      ) : col.ref ? (
+                        <Link2 color={tableColors.get(col.ref)} />
+                      ) : (
+                        <span className="dot" />
+                      )}
+                      <span>{col.name}</span>
+                      <code
+                        title={cell(sampleValue(tab, col))}
+                        style={{
+                          color: col.ref ? tableColors.get(col.ref) : undefined,
+                        }}
+                      >
+                        {mode === "Sample"
+                          ? sampleText(sampleValue(tab, col))
+                          : mode === "Types"
+                            ? sqlType(col)
+                            : [
+                                primary(tab, col)
+                                  ? "PK"
+                                  : col.unique
+                                    ? "unique"
+                                    : "",
+                                col.ref
+                                  ? tableMap.get(col.ref)?.name
+                                  : col.kind,
+                                col.nulls ? col.nulls + "% null" : "",
+                              ]
+                                .filter(Boolean)
+                                .join(" · ")}
+                      </code>
+                    </button>
+                  ))}
+                  <button
+                    className="addfield"
+                    title="Add column"
+                    disabled={viewer || tab.columns.length >= 128}
+                    onClick={() => addColumn(tab)}
+                  >
+                    <Plus />
+                    <span className="sr-only">Add column</span>
+                  </button>
+                </div>
+              ))}
+            </SchemaViewport>
+          </div>
+
+          <aside
+            className={
+              "inspector " +
+              (overview ? "showOverview " : detail ? "showTable open " : "") +
+              (drawer === "settings"
+                ? "open"
+                : drawer === "closed"
+                  ? "closed"
+                  : "")
+            }
+          >
+            <div className="inspectTop">
+              <button
+                className="icon"
+                title={detail ? "Browse all tables" : "Table settings"}
+                onClick={() => panel(detail ? "tables" : "table")}
+              >
+                <ChevronLeft />
+              </button>
+              {detail && <Badge index={tables.indexOf(t)} />}
+              <div className="names">
+                <input
+                  aria-label="Table name"
+                  disabled={viewer}
+                  value={t.name}
+                  onChange={(e) => update({ name: e.target.value })}
                 />
-              </label>
-            )}
-            {!fixed && c.kind !== "Computed" && (
-              <>
-                <label className="row">
-                  <input
-                    type="checkbox"
-                    checked={!!c.unique}
-                    disabled={!!c.weights}
-                    onChange={(e) => edit({ unique: e.target.checked })}
-                  />{" "}
-                  Unique values
-                </label>
+                <input
+                  aria-label="Column name"
+                  disabled={viewer}
+                  value={c.name}
+                  onChange={(e) => edit({ name: e.target.value })}
+                />
+              </div>
+              {more}
+              <button
+                className="icon"
+                title="Close settings"
+                onClick={() =>
+                  panel(window.innerWidth > 980 ? "tables" : "closed")
+                }
+              >
+                <X />
+              </button>
+            </div>
+            <div className="inspectorBody" key={drawer + t.id + ":" + c.id}>
+              {detail && (
+                <section className="columnList">
+                  <h3>
+                    Columns <small>{t.columns.length}</small>
+                  </h3>
+                  {t.columns.map((col) => (
+                    <button key={col.id} onClick={() => pick(t, col)}>
+                      {primary(t, col) ? (
+                        <KeyRound />
+                      ) : col.ref ? (
+                        <Link2 />
+                      ) : (
+                        <span className="dot" />
+                      )}
+                      <code>{col.name}</code>
+                      <small>{col.kind}</small>
+                      <ChevronRight />
+                    </button>
+                  ))}
+                  <button
+                    disabled={viewer || t.columns.length >= 128}
+                    onClick={() => addColumn(t)}
+                  >
+                    <Plus />
+                    Add column
+                  </button>
+                </section>
+              )}
+
+              <fieldset disabled={viewer}>
+                <div className="pair">
+                  Type
+                  <code>
+                    {c.kind === "Enum" ? "enum" : sqlType(c).toLowerCase()}
+                  </code>
+                </div>
                 <label>
-                  Null probability (%)
+                  Filled with
+                  <select
+                    aria-label="Generator"
+                    value={c.kind}
+                    disabled={fixed}
+                    onChange={(e) => edit({ kind: e.target.value }, true)}
+                  >
+                    {Object.keys(types.data ?? { [c.kind]: "" }).map((k) => (
+                      <option key={k} value={k}>
+                        {k === "Enum" ? "Pick from a list" : k}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                {types.error && <p className="danger">{types.error.message}</p>}
+                {c.target ? (
+                  <small>
+                    References {tableMap.get(c.ref!)?.name}.
+                    {
+                      tableMap
+                        .get(c.ref!)
+                        ?.columns.find((x) => x.id === c.target)?.name
+                    }
+                  </small>
+                ) : primary(t, c) ? (
+                  <small>Primary key</small>
+                ) : null}
+                {c.kind === "Reference" && (
+                  <label>
+                    References
+                    <select
+                      value={c.ref ?? ""}
+                      onChange={(e) => edit({ ref: e.target.value })}
+                    >
+                      <option value="">Choose table</option>
+                      {tables
+                        .filter(
+                          (x) =>
+                            x !== t &&
+                            (!x.prisma ||
+                              (x.prisma.primary.length === 1 &&
+                                primary(x, x.columns[0]) &&
+                                !x.columns[0].target)),
+                        )
+                        .map((x) => (
+                          <option key={x.id} value={x.id}>
+                            {x.name}.{x.columns[0].name}
+                          </option>
+                        ))}
+                    </select>
+                  </label>
+                )}
+                {!c.target && ["Integer", "Decimal"].includes(c.kind) && (
+                  <div className="row">
+                    <label>
+                      Min
+                      <input
+                        type="number"
+                        value={c.min ?? 1}
+                        onChange={(e) => edit({ min: +e.target.value })}
+                      />
+                    </label>
+                    <label>
+                      Max
+                      <input
+                        type="number"
+                        value={c.max ?? 100}
+                        onChange={(e) => edit({ max: +e.target.value })}
+                      />
+                    </label>
+                  </div>
+                )}
+
+                {["Decimal", "Computed"].includes(c.kind) && (
+                  <label>
+                    Decimal places
+                    <input
+                      type="number"
+                      min={0}
+                      max={4}
+                      value={c.precision ?? 2}
+                      onChange={(e) => edit({ precision: +e.target.value })}
+                    />
+                  </label>
+                )}
+                {c.kind === "String" && !c.target && (
+                  <label>
+                    Length
+                    <input
+                      type="number"
+                      min={1}
+                      max={64}
+                      value={c.length ?? 10}
+                      onChange={(e) => edit({ length: +e.target.value })}
+                    />
+                  </label>
+                )}
+                {["Date", "Timestamp"].includes(c.kind) && (
+                  <>
+                    <label>
+                      Start date
+                      <input
+                        type="date"
+                        value={c.start ?? "2024-01-01"}
+                        onChange={(e) => edit({ start: e.target.value })}
+                      />
+                    </label>
+                    <label>
+                      End date
+                      <input
+                        type="date"
+                        value={c.end ?? "2026-12-31"}
+                        onChange={(e) => edit({ end: e.target.value })}
+                      />
+                    </label>
+                  </>
+                )}
+                {c.kind === "Enum" ? (
+                  <ListValues column={c} edit={edit} />
+                ) : c.kind === "Constant" ? (
+                  <label className="values">
+                    Value
+                    <textarea
+                      rows={3}
+                      value={c.values ?? ""}
+                      onChange={(e) => edit({ values: e.target.value })}
+                    />
+                  </label>
+                ) : (
+                  <ExtraFields c={c} t={t} edit={edit} />
+                )}
+                {!fixed && c.kind !== "Computed" && (
+                  <>
+                    <label className="nullRate">
+                      Left empty
+                      <div>
+                        <input
+                          aria-label="Left empty (%)"
+                          type="number"
+                          min={0}
+                          max={100}
+                          value={c.nulls ?? 0}
+                          onChange={(e) => edit({ nulls: +e.target.value })}
+                        />
+                        %
+                      </div>
+                    </label>
+                    <label className="row">
+                      <input
+                        type="checkbox"
+                        checked={!!c.unique}
+                        disabled={!!c.weights}
+                        onChange={(e) => edit({ unique: e.target.checked })}
+                      />
+                      No repeats
+                    </label>
+                  </>
+                )}
+              </fieldset>
+              <section className="firstValues">
+                <h3>First values</h3>
+                {samples.error ? (
+                  <p>{samples.error}</p>
+                ) : (
+                  <div>
+                    {samples.data?.[t.name]?.slice(0, 6).map((r, i) => (
+                      <code key={i} title={cell(r[c.name])}>
+                        {cell(r[c.name])}
+                      </code>
+                    )) ?? <small>Preparing samples…</small>}
+                  </div>
+                )}
+              </section>
+              <section className="tableConfig">
+                <div className="row">
+                  <h3>Table settings</h3>
+                  <div className="spacer" />{" "}
+                  <button
+                    className="icon danger"
+                    title="Delete table"
+                    disabled={viewer || tables.length === 1}
+                    onClick={remove}
+                  >
+                    <Trash2 />
+                  </button>
+                  <button
+                    title="Delete column"
+                    className="icon danger"
+                    disabled={
+                      fixed ||
+                      t.columns.length === 1 ||
+                      t.prisma?.unique.some((k) => k.includes(c.id))
+                    }
+                    onClick={() => {
+                      update({
+                        columns: t.columns.filter((x) => x.id !== c.id),
+                      });
+                      focus("pk");
+                    }}
+                  >
+                    <Trash2 />
+                  </button>
+                </div>{" "}
+                <label>
+                  Rows
                   <input
+                    disabled={viewer}
                     type="number"
-                    min={0}
-                    max={100}
-                    value={c.nulls ?? 0}
-                    onChange={(e) => edit({ nulls: +e.target.value })}
+                    min={1}
+                    max={10000}
+                    value={t.count || ""}
+                    onChange={(e) => update({ count: +e.target.value })}
                   />
                 </label>
-              </>
-            )}
-          </fieldset>
-        </aside>
-      </div>
-      <div className="status">
-        <Database />
-        {tables.length} tables · {rows(tables).toLocaleString()} rows · {total}{" "}
-        connections
-        <div className="spacer" />
-        Seed {seed}
+                {relations.length > 0 && (
+                  <details className="relations" open key={t.id}>
+                    <summary>Connections ({relations.length})</summary>
+                    <div onMouseLeave={() => highlight("")}>
+                      {relations.map((edge) => (
+                        <button
+                          key={edge.id}
+                          className={edge.active ? "focused" : ""}
+                          onMouseEnter={() => highlight(edge.id)}
+                          onFocus={() => highlight(edge.id)}
+                          onBlur={() => highlight("")}
+                          onClick={() => {
+                            highlight("");
+                            filter("");
+                            center(edge.to, edge.column);
+                          }}
+                        >
+                          <small>{edge.description}</small>
+                          {edge.label}
+                        </button>
+                      ))}
+                    </div>
+                  </details>
+                )}
+              </section>
+            </div>
+          </aside>
+        </div>
       </div>
       {error && (
         <button role="alert" className="toast" onClick={() => fail("")}>
@@ -1223,5 +1657,76 @@ function Preview({
         {error && <p className="danger">{error}</p>}
       </section>
     </div>
+  );
+}
+
+function ListValues({
+  column,
+  edit,
+}: {
+  column: Column;
+  edit: (changes: Partial<Column>) => void;
+}) {
+  const formatted = column.weights
+    ? Array.from(
+        new Set(
+          (column.values ?? "")
+            .split(",")
+            .map((v) => v.trim())
+            .filter(Boolean),
+        ),
+      )
+        .map((v, i) => v + " " + column.weights![i])
+        .join(", ")
+    : (column.values ?? "");
+  const [draft, setDraft] = useState(formatted);
+  const previous = useRef(formatted);
+  useEffect(() => {
+    if (formatted !== previous.current) setDraft(formatted);
+    previous.current = formatted;
+  }, [formatted]);
+  function changeList(value: string) {
+    setDraft(value);
+    const items = value.split(",").map((v) => v.trim());
+    const matches = items.map((v) => /^(.+?)\s+(\d+(?:\.\d+)?)%?$/.exec(v));
+    const weights = matches.every(Boolean)
+      ? matches.map((m) => Number(m![2]))
+      : undefined;
+    const values = weights ? matches.map((m) => m![1]).join(", ") : value;
+    previous.current = weights
+      ? matches.map((m, i) => m![1] + " " + weights[i]).join(", ")
+      : value;
+    edit({ values, weights, ...(weights ? { unique: false } : {}) });
+  }
+  return (
+    <>
+      <label className="values">
+        Values
+        <textarea
+          rows={3}
+          aria-label="Values"
+          placeholder="pending, paid, shipped"
+          value={draft}
+          onChange={(e) => changeList(e.target.value)}
+        />
+      </label>
+      <div className="weights">
+        {draft.split(",").map((_, i) => (
+          <i
+            key={i}
+            style={{
+              flex: column.weights?.[i] ?? 1,
+              opacity: Math.max(0.35, 1 - i * 0.15),
+            }}
+          />
+        ))}
+      </div>
+      <small className="weightHint">
+        {column.weights &&
+        Math.abs(column.weights.reduce((a, b) => a + b, 0) - 100) > 1e-7
+          ? "Weights must add up to 100."
+          : "A number after a value sets its share"}
+      </small>
+    </>
   );
 }

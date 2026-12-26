@@ -54,6 +54,15 @@ export type Project = {
   revision: number;
   updatedAt: string;
   tables: number;
+  people?: string[];
+  summary?: {
+    id: string;
+    name: string;
+    count: number;
+    x: number;
+    y: number;
+    refs: string[];
+  }[];
 };
 export type Run = {
   id: string;
@@ -72,7 +81,7 @@ export type Doc = {
   seed: number;
 };
 export const pk = { id: "pk", name: "id", kind: "Sequence" };
-export const colors = ["#eb785a", "#409e91", "#d79841", "#678dd4", "#cf6790"];
+export const colors = ["#885ff8", "#1498fa", "#f08b24", "#fa5294", "#10b693"];
 function table(
   name: string,
   x: number,
@@ -279,3 +288,75 @@ export async function api(
     );
   return path === "export" ? res.blob() : res.json();
 }
+
+// A full checkout schema for exploring the sample, relationships and distribution controls.
+export const storefront: Doc = {
+  name: "Storefront checkout",
+  revision: 0,
+  seed: 4812,
+  tables: [
+    table(
+      "customers",
+      36,
+      52,
+      640,
+      "full_name:Full name",
+      "email:Email",
+      "city:City",
+      "created_at:Timestamp",
+    ),
+    table(
+      "orders",
+      352,
+      52,
+      1850,
+      "customer_id:Reference:customers",
+      "status:Enum:delivered, shipped, paid, refunded",
+      "placed_at:Timestamp",
+      "shipped_at:Timestamp",
+    ),
+    table(
+      "products",
+      36,
+      302,
+      180,
+      "name:Product",
+      "sku:SKU",
+      "price:Decimal",
+      "in_stock:Boolean",
+    ),
+    table(
+      "order_items",
+      668,
+      177,
+      4100,
+      "order_id:Reference:orders",
+      "product_id:Reference:products",
+      "quantity:Integer",
+      "unit_price:Decimal",
+    ),
+    table(
+      "reviews",
+      352,
+      302,
+      420,
+      "product_id:Reference:products",
+      "customer_id:Reference:customers",
+      "rating:Integer",
+      "body:Enum:Great quality, Fits perfectly, Second one I bought, Arrived on time",
+    ),
+  ].map((t, i) => ({
+    ...t,
+    columns: t.columns.map((c) => {
+      if (c === pk && i < 3) return { ...c, kind: "UUID" };
+      if (c.name === "status") return { ...c, weights: [71, 12, 9, 8] };
+      if (c.name === "quantity" || c.name === "rating")
+        return { ...c, min: 1, max: 5 };
+      if (c.name === "placed_at")
+        return { ...c, start: "2026-12-01", end: "2026-12-12" };
+      if (c.name === "shipped_at")
+        return { ...c, start: "2026-12-13", end: "2026-12-31" };
+      return c;
+    }),
+  })),
+};

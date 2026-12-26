@@ -8,6 +8,9 @@ import {
   useQueryClient,
 } from "@tanstack/react-query";
 import {
+  Hammer,
+  Shapes,
+  Sparkles,
   ArrowRight,
   ArrowUpRight,
   Boxes,
@@ -41,27 +44,40 @@ import {
   Run,
   Table,
   templates,
+  storefront,
 } from "./model";
 import { Share, Invitations } from "./collaboration";
 import { Landing, Mark } from "./landing";
+import { ImportDialog } from "./extensions";
+import { AiDialog } from "./collaboration";
+import { GeneratorList, ProjectMap } from "./library";
 import Editor from "./editor";
 
 // Preserve the starter schema’s two-column layout, but give every label
 // the same space regardless of how many fields the full table contains.
 function TemplatePreview({ tables }: { tables: Table[] }) {
   const left = Math.min(...tables.map((table) => table.x));
+  const three = new Set(tables.map((t) => t.x)).size === 3;
   const nodes = tables.map((table) => {
     const column = tables.filter((other) => other.x === table.x);
     const row = column.filter((other) => other.y < table.y).length;
     return {
       table,
-      x: table.x === left ? 64 : 196,
+      x: three
+        ? table.x === left
+          ? 59
+          : table.x === tables[1].x
+            ? 184
+            : 309
+        : table.x === left
+          ? 64
+          : 196,
       y: column.length === 1 ? 54 : 26 + row * 56,
     };
   });
   return (
     <span className="templatePreview" aria-hidden="true">
-      <svg viewBox="0 0 260 108" fill="none">
+      <svg viewBox={three ? "0 0 368 108" : "0 0 260 108"} fill="none">
         {nodes.map(({ table, x, y }) =>
           table.columns.map((column) => {
             if (!column.ref) return null;
@@ -122,6 +138,12 @@ function App() {
     [dark, theme] = useState(true),
     [busy, wait] = useState(false),
     [selected, pick] = useState<Project>(),
+    [projectName, nameProject] = useState(""),
+    [idea, describe] = useState(""),
+    [method, choose] = useState("Describe it"),
+    [starter, startWith] = useState(0),
+    [creation, create] = useState(""),
+    [sort, sortBy] = useState("edited"),
     [scope, setScope] = useState("All"),
     [search, filter] = useState(""),
     [session, reset] = useState(0);
@@ -151,12 +173,12 @@ function App() {
   }>({
     queryKey: ["projects"],
     queryFn: () => api("projects"),
-    enabled: !!user.data && route === "projects",
+    enabled: !!user.data && route !== "editor" && route !== "home",
   });
   const history = useQuery<Run[]>({
     queryKey: ["history"],
     queryFn: () => api("generations"),
-    enabled: !!user.data && route === "history",
+    enabled: !!user.data && ["projects", "history"].includes(route),
   });
   function navigate(page: string) {
     location.hash = page;
@@ -259,10 +281,23 @@ function App() {
   const list = projects.data?.projects ?? [];
   const filtered = list.filter(
     (p) =>
-      p.name.toLowerCase().includes(search.toLowerCase()) &&
+      [p.name, p.description, ...(p.summary ?? []).map((t) => t.name)]
+        .join(" ")
+        .toLowerCase()
+        .includes(search.toLowerCase()) &&
       (scope === "All" ||
         (scope === "Owned" ? p.role === "owner" : p.role !== "owner")),
   );
+  if (sort === "name") filtered.sort((a, b) => a.name.localeCompare(b.name));
+  if (sort === "tables") filtered.sort((a, b) => b.tables - a.tables);
+  const dashboard = [
+    "projects",
+    "templates",
+    "generators",
+    "team",
+    "history",
+  ].includes(route);
+  const CreationDialog = creation === "sql" ? ImportDialog : AiDialog;
   function invalidate() {
     cache.invalidateQueries({ queryKey: ["projects"] });
     cache.invalidateQueries({ queryKey: ["history"] });
@@ -347,13 +382,24 @@ function App() {
   );
   const cards = (
     <div className="templateGrid">
-      {templates.map((t, i) => {
-        const Icon = [ShoppingBag, Users, FileCode2, Boxes][i];
+      {(route === "templates"
+        ? [
+            ...templates,
+            {
+              ...storefront,
+              info: "Customers, orders, products, items and reviews",
+            },
+          ]
+        : templates
+      ).map((t, i) => {
+        const Icon = [ShoppingBag, Users, FileCode2, Boxes, ShoppingBag][i];
         return (
           <button
             key={t.name}
             className="template"
-            onClick={() => open(newDoc(i))}
+            onClick={() =>
+              open(i === templates.length ? storefront : newDoc(i))
+            }
           >
             <TemplatePreview tables={t.tables} />
             <b>
@@ -374,68 +420,594 @@ function App() {
   );
   return (
     <>
-      {!editor && ["templates", "history", "projects"].includes(route) && (
-        <header>
-          <nav>
-            {brand}
-            <div className="links">
-              {["projects", "templates", "history"].map((x) => (
-                <button
-                  key={x}
-                  className={route === x ? "active" : ""}
-                  onClick={() => navigate(x)}
-                >
-                  {x}
-                </button>
-              ))}
-            </div>
-            <div className="spacer" />
-            {themeButton}
-            {logged ? (
-              <>
-                <button
-                  className="avatar"
-                  title={user.data?.email}
-                  onClick={() => navigate("projects")}
-                >
-                  {user.data?.name[0].toUpperCase()}
-                </button>
-                <button
-                  className="btn signOut"
-                  title="Sign out"
-                  disabled={busy}
-                  onClick={() =>
-                    task(async () => {
-                      if (
-                        dirty.current &&
-                        !confirm("Sign out and discard unsaved changes?")
-                      )
-                        return;
-                      await api("auth/logout", "POST", {});
-                      notify("Signed out");
-                      launchAI(false);
-                      share(undefined);
-                      cache.clear();
-                      cache.setQueryData(["me"], null);
-                      dispatch(load(newDoc(0)));
-                      dirty.current = false;
-                      navigate("home");
-                    })
-                  }
-                >
-                  <LogOut /> <span>Sign out</span>
-                </button>
-              </>
-            ) : (
-              <button className="btn" onClick={() => show("login")}>
-                Sign in
-              </button>
-            )}
-            <button className="primary start" onClick={() => open(newDoc(-1))}>
-              New project <Plus />
+      {dashboard && (
+        <div className="studio desk">
+          <div className="rail">
+            <button className="deskBrand" onClick={() => navigate("home")}>
+              <Hammer />
+              FixtureForge
             </button>
-          </nav>
-        </header>
+            <nav className="links">
+              {["projects", "templates", "generators", "team", "history"].map(
+                (name, i) => {
+                  const Icon = [Folder, LayoutGrid, Shapes, Users, History][i];
+                  return (
+                    <button
+                      key={name}
+                      aria-current={route === name ? "page" : undefined}
+                      onClick={() => navigate(name)}
+                    >
+                      <Icon />
+                      {name}
+                    </button>
+                  );
+                },
+              )}
+            </nav>
+            {!!list.length && (
+              <div className="recent">
+                <small>Recent</small>
+                {list.slice(0, 5).map((p) => (
+                  <button
+                    key={p.id}
+                    onClick={() => task(() => loadSaved(p.id))}
+                  >
+                    <span>{p.name}</span>
+                  </button>
+                ))}
+              </div>
+            )}
+            <div className="accountBar">
+              {" "}
+              {themeButton}
+              {logged ? (
+                <>
+                  <button
+                    className="account"
+                    title={user.data?.email}
+                    onClick={() => navigate("projects")}
+                  >
+                    <i>{user.data?.name[0].toUpperCase()}</i>
+                    <span>
+                      {user.data?.name}
+                      <small>{user.data?.email}</small>
+                    </span>
+                  </button>
+                  <button
+                    className="icon signOut"
+                    aria-label="Sign out"
+                    title="Sign out"
+                    disabled={busy}
+                    onClick={() =>
+                      task(async () => {
+                        if (
+                          dirty.current &&
+                          !confirm("Sign out and discard unsaved changes?")
+                        )
+                          return;
+                        await api("auth/logout", "POST", {});
+                        notify("Signed out");
+                        launchAI(false);
+                        share(undefined);
+                        cache.clear();
+                        cache.setQueryData(["me"], null);
+                        dispatch(load(newDoc(0)));
+                        dirty.current = false;
+                        navigate("home");
+                      })
+                    }
+                  >
+                    <LogOut />
+                  </button>
+                </>
+              ) : (
+                <button className="btn" onClick={() => show("login")}>
+                  Sign in
+                </button>
+              )}
+            </div>
+          </div>
+          <div className="deskMain">
+            <div className="deskHead">
+              <h1>
+                {route === "projects"
+                  ? "My projects"
+                  : route === "history"
+                    ? "Generation history"
+                    : route[0].toUpperCase() + route.slice(1)}
+              </h1>
+              <div className="spacer" />
+              <button
+                className="btn"
+                onClick={() => {
+                  nameProject("");
+                  create("sql");
+                }}
+              >
+                <FileCode2 />
+                Import schema
+              </button>
+              <button
+                className="primary"
+                onClick={() => {
+                  nameProject("");
+                  describe("");
+                  choose(logged ? "Describe it" : "Start empty");
+                  create("new");
+                }}
+              >
+                <Plus />
+                New project
+              </button>
+            </div>
+            {creation === "new" ? (
+              <div className="shade">
+                <section role="dialog" className="dialog createChoices">
+                  <button
+                    className="icon close"
+                    title="Close"
+                    onClick={() => create("")}
+                  >
+                    <X />
+                  </button>
+                  <h2>New project</h2>
+                  <label>
+                    Name
+                    <input
+                      autoFocus
+                      value={projectName}
+                      maxLength={80}
+                      placeholder="Corner shop"
+                      onChange={(e) => nameProject(e.target.value)}
+                    />
+                  </label>
+                  <div className="creationList">
+                    {[
+                      "Describe it",
+                      "Import a schema",
+                      "Use a template",
+                      "Start empty",
+                    ].map((option, i) => {
+                      const Icon = [Sparkles, FileCode2, LayoutGrid, Plus][i];
+                      return (
+                        <div key={option}>
+                          <button
+                            aria-pressed={method === option}
+                            onClick={() => choose(option)}
+                          >
+                            <Icon />
+                            <span>
+                              {option}
+                              <small>
+                                {
+                                  [
+                                    "Say what your app does and get a first set of tables",
+                                    "Paste SQL or Prisma, or open a file",
+                                    "Common apps with sensible data",
+                                    "Draw the tables yourself",
+                                  ][i]
+                                }
+                              </small>
+                            </span>
+                            <i />
+                          </button>
+                          {method === option && i === 0 && (
+                            <textarea
+                              placeholder="An online shop with customers and orders"
+                              rows={3}
+                              value={idea}
+                              onChange={(e) => describe(e.target.value)}
+                            />
+                          )}
+                          {method === option && i === 2 && (
+                            <select
+                              aria-label="Template"
+                              value={starter}
+                              onChange={(e) => startWith(+e.target.value)}
+                            >
+                              {[...templates, storefront].map((t, n) => (
+                                <option key={t.name} value={n}>
+                                  {t.name}
+                                </option>
+                              ))}
+                            </select>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                  <div className="row actions">
+                    <button className="btn" onClick={() => create("")}>
+                      Cancel
+                    </button>
+                    <button
+                      className="primary"
+                      onClick={() => {
+                        if (method === "Describe it") {
+                          if (logged) create("ai");
+                          else {
+                            create("");
+                            show("login");
+                          }
+                          return;
+                        }
+                        if (method === "Import a schema") {
+                          create("sql");
+                          return;
+                        }
+                        const d =
+                          method === "Start empty"
+                            ? newDoc(-1)
+                            : starter === templates.length
+                              ? storefront
+                              : newDoc(starter);
+                        create("");
+                        open({ ...d, name: projectName.trim() || d.name });
+                      }}
+                    >
+                      {method === "Describe it" && !logged
+                        ? "Sign in"
+                        : "Create project"}
+                    </button>
+                  </div>
+                </section>
+              </div>
+            ) : (
+              creation && (
+                <CreationDialog
+                  initialPrompt={idea}
+                  close={() => create("")}
+                  apply={(tables) => {
+                    create("");
+                    open({
+                      ...newDoc(-1),
+                      name: projectName.trim() || "Untitled project",
+                      tables,
+                    });
+                  }}
+                />
+              )
+            )}
+            {route === "generators" ? (
+              <GeneratorList />
+            ) : route === "team" && logged ? (
+              <main className="deskContent">
+                <p>
+                  Invite collaborators, manage access, and join shared projects.
+                </p>
+                <Invitations refresh={invalidate} />
+                {list.map((p) => (
+                  <div className="entry" key={p.id}>
+                    <Folder />
+                    <div className="grow">
+                      {p.name}
+                      <small>{roleLabel(p.role)}</small>
+                    </div>
+                    {p.role === "owner" ? (
+                      <button className="btn" onClick={() => share(p)}>
+                        <Users />
+                        Manage access
+                      </button>
+                    ) : (
+                      <button
+                        className="btn"
+                        onClick={() => task(() => loadSaved(p.id))}
+                      >
+                        Open project
+                      </button>
+                    )}
+                  </div>
+                ))}
+                {!list.length && <p>Save a project to start collaborating.</p>}
+              </main>
+            ) : route === "templates" ? (
+              <main className="deskContent">{cards}</main>
+            ) : (
+              <main className="deskContent">
+                {user.isPending ? (
+                  <p>Loading workspace…</p>
+                ) : !logged ? (
+                  <div className="empty">
+                    <Folder />
+                    <h2>Keep your work in one place</h2>
+                    <p>
+                      Sign in to save schemas and revisit generated datasets.
+                    </p>
+                    <button className="primary" onClick={() => show("login")}>
+                      Sign in
+                    </button>
+                    <button className="btn" onClick={() => open(newDoc(0))}>
+                      Try the playground
+                    </button>
+                  </div>
+                ) : route === "projects" ? (
+                  <>
+                    <Invitations refresh={invalidate} />
+                    {dirty.current && (
+                      <button
+                        className="btn"
+                        onClick={() => navigate("editor")}
+                      >
+                        Resume {doc.name}
+                      </button>
+                    )}
+                    <div className="libraryTools">
+                      <div className="segment">
+                        {["All", "Owned", "Shared"].map((s) => (
+                          <button
+                            key={s}
+                            aria-label={s}
+                            aria-pressed={scope === s}
+                            onClick={() => setScope(s)}
+                          >
+                            {s === "Owned"
+                              ? "Yours"
+                              : s === "Shared"
+                                ? "Shared with you"
+                                : s}
+                          </button>
+                        ))}
+                      </div>
+                      <label className="search">
+                        <Search />
+                        <input
+                          placeholder="Search projects or tables"
+                          value={search}
+                          onChange={(e) => filter(e.target.value)}
+                        />
+                      </label>
+                      <select
+                        aria-label="Sort projects"
+                        value={sort}
+                        onChange={(e) => sortBy(e.target.value)}
+                      >
+                        <option value="edited">Last edited</option>
+                        <option value="name">Name</option>
+                        <option value="tables">Most tables</option>
+                      </select>
+                    </div>
+                    {projects.error?.message}
+                    {filtered.length > 0 && (
+                      <div className="projectCols">
+                        <span>Project</span>
+                        <span>Tables</span>
+                        <span>Rows</span>
+                        <span>Seed</span>
+                        <span>People</span>
+                        <span>Last generated</span>
+                        <span>Edited</span>
+                        <span />
+                      </div>
+                    )}
+                    {!filtered.length && list.length > 0 && (
+                      <div className="empty">
+                        <Search />
+                        <h2>No matching projects</h2>
+                        <button
+                          className="btn"
+                          onClick={() => {
+                            filter("");
+                            setScope("All");
+                          }}
+                        >
+                          Clear filters
+                        </button>
+                      </div>
+                    )}
+                    {projects.isPending
+                      ? "Loading…"
+                      : filtered.map((p) => (
+                          <div className="entry projectRow" key={p.id}>
+                            <button
+                              className="grow"
+                              onClick={() => task(() => loadSaved(p.id))}
+                            >
+                              <ProjectMap project={p} />
+                              <div>
+                                <b>{p.name}</b>
+                                <small>
+                                  {p.summary
+                                    ?.map((t) => t.name)
+                                    .slice(0, 3)
+                                    .join(", ") ||
+                                    p.description ||
+                                    p.tables + " tables"}
+                                  {p.summary && p.tables > 3
+                                    ? " +" + (p.tables - 3)
+                                    : ""}
+                                </small>
+                              </div>
+                              <span className="roleTag">
+                                {roleLabel(p.role)}
+                              </span>
+                            </button>
+                            <span>{p.tables}</span>
+                            <span>
+                              {p.summary
+                                ?.reduce((n, t) => n + t.count, 0)
+                                .toLocaleString() ?? "—"}
+                            </span>
+                            <span>
+                              {history.data?.find(
+                                (r) => r.version.project.id === p.id,
+                              )?.seed ?? "—"}
+                            </span>
+                            <span className="people">
+                              {p.people?.length === 1
+                                ? "Only you"
+                                : (p.people
+                                    ?.slice(0, 4)
+                                    .map((person, i) => (
+                                      <i key={i}>{person}</i>
+                                    )) ?? "—")}
+                              {(p.people?.length ?? 0) > 4 &&
+                                "+" + (p.people!.length - 4)}
+                            </span>
+                            <span>
+                              {history.data?.some(
+                                (r) => r.version.project.id === p.id,
+                              )
+                                ? new Date(
+                                    history.data.find(
+                                      (r) => r.version.project.id === p.id,
+                                    )!.createdAt,
+                                  ).toLocaleDateString(undefined, {
+                                    month: "short",
+                                    day: "numeric",
+                                  })
+                                : "Not yet"}
+                            </span>
+                            <span
+                              title={new Date(p.updatedAt).toLocaleString()}
+                            >
+                              {new Date(p.updatedAt).toLocaleDateString(
+                                undefined,
+                                { month: "short", day: "numeric" },
+                              )}
+                            </span>
+                            <details className="projectOps">
+                              <summary aria-label="Project actions">
+                                •••
+                              </summary>
+                              <div
+                                onClick={(e) =>
+                                  e.currentTarget
+                                    .closest("details")
+                                    ?.removeAttribute("open")
+                                }
+                              >
+                                {p.role === "owner" && (
+                                  <>
+                                    <button
+                                      className="icon"
+                                      title="Add Collaborator"
+                                      onClick={() => share(p)}
+                                    >
+                                      <Users />
+                                    </button>
+                                    <button
+                                      className="icon"
+                                      title="Rename"
+                                      onClick={() => {
+                                        pick(p);
+                                        show("rename");
+                                      }}
+                                    >
+                                      <PenLine />
+                                    </button>
+                                    <button
+                                      className="icon"
+                                      title="Duplicate"
+                                      onClick={() =>
+                                        task(async () => {
+                                          await api(
+                                            "projects/" + p.id + "/duplicate",
+                                            "POST",
+                                            {},
+                                          );
+                                          invalidate();
+                                        })
+                                      }
+                                    >
+                                      <Copy />
+                                    </button>
+                                    <button
+                                      className="icon danger"
+                                      title="Delete"
+                                      onClick={() => {
+                                        pick(p);
+                                        show("delete");
+                                      }}
+                                    >
+                                      <Trash2 />
+                                    </button>
+                                  </>
+                                )}
+                              </div>
+                            </details>
+                          </div>
+                        ))}
+                    {!list.length && !projects.isPending && (
+                      <div className="empty">
+                        <div className="emptyMark">
+                          <Database />
+                        </div>
+                        <h2>Start your first project</h2>
+                        <p>
+                          Build from scratch, import a schema or ask Gemini to
+                          draft one.
+                        </p>
+                        <button
+                          className="primary"
+                          onClick={() => open(newDoc(-1))}
+                        >
+                          Create schema
+                        </button>
+                      </div>
+                    )}
+                  </>
+                ) : (
+                  <>
+                    <p>
+                      Reopen a snapshot with its original seed. The latest 100
+                      runs are shown.
+                    </p>
+                    {history.error?.message}
+                    {history.data?.length === 0 && (
+                      <div className="empty">
+                        Generate data in a saved project to see it here.
+                      </div>
+                    )}
+                    {history.data?.map((run) => (
+                      <div className="entry" key={run.id}>
+                        <History />
+                        <div className="grow">
+                          <b>
+                            {run.version.project.name} · v{run.version.revision}
+                          </b>
+                          <small>
+                            {new Date(run.createdAt).toLocaleString()} · Seed{" "}
+                            {run.seed} · {run.rows} rows · {run.duration} ms
+                          </small>
+                        </div>
+                        <button
+                          className="btn"
+                          onClick={() =>
+                            task(async () =>
+                              open({
+                                ...(await api("generations/" + run.id)),
+                                revision: 0,
+                                name:
+                                  run.version.project.name.slice(0, 70) +
+                                  " snapshot",
+                              }),
+                            )
+                          }
+                        >
+                          Open copy <ArrowRight />
+                        </button>
+                      </div>
+                    ))}
+                  </>
+                )}
+              </main>
+            )}
+            {route === "projects" && logged && (
+              <div className="deskTotals">
+                <span>
+                  <b>{list.length}</b> projects
+                </span>
+                <span>
+                  <b>{list.reduce((sum, p) => sum + p.tables, 0)}</b> tables
+                </span>
+                <span>
+                  <b>{projects.data?.rows.toLocaleString() ?? 0}</b> rows
+                  generated
+                </span>
+              </div>
+            )}
+          </div>
+        </div>
       )}
       {!modal && notice && (
         <div role="status" className="notice">
@@ -472,236 +1044,17 @@ function App() {
           dirty={dirty}
           invalidate={invalidate}
         />
-      ) : route === "templates" ? (
-        <main className="wrap">
-          <div className="ff-label">Library</div>
-          <h1>Templates</h1>
-          <p>Start with a connected schema. Every field is editable.</p>
-          {cards}
-        </main>
-      ) : route === "projects" || route === "history" ? (
-        <main className="wrap">
-          {user.isPending ? (
-            <p>Loading workspace…</p>
-          ) : !logged ? (
-            <div className="empty">
-              <Folder />
-              <h2>Keep your work in one place</h2>
-              <p>Sign in to save schemas and revisit generated datasets.</p>
-              <button className="primary" onClick={() => show("login")}>
-                Sign in
-              </button>
-              <button className="btn" onClick={() => open(newDoc(0))}>
-                Try the playground
-              </button>
-            </div>
-          ) : route === "projects" ? (
-            <>
-              <div className="row">
-                <div>
-                  <div className="ff-label">Workspace</div>
-                  <h1>My projects</h1>
-                </div>
-                <div className="spacer" />
-                <button className="btn" onClick={() => navigate("templates")}>
-                  <LayoutGrid />
-                  Templates
-                </button>
-              </div>
-              <p>Welcome back, {user.data?.name}.</p>
-              <Invitations refresh={invalidate} />
-              {dirty.current && (
-                <button className="btn" onClick={() => navigate("editor")}>
-                  Resume {doc.name}
-                </button>
-              )}
-              <div className="stats">
-                {[
-                  [Folder, "Projects", list.length],
-                  [History, "Generations", projects.data?.runs ?? 0],
-                  [Database, "Rows generated", projects.data?.rows ?? 0],
-                ].map(([Icon, label, n]: any) => (
-                  <div key={label}>
-                    <Icon />
-                    {label}
-                    <b>{n.toLocaleString()}</b>
-                  </div>
-                ))}
-              </div>
-              <div className="libraryTools">
-                <div className="scopes">
-                  {["All", "Owned", "Shared"].map((s) => (
-                    <button
-                      key={s}
-                      aria-pressed={scope === s}
-                      onClick={() => setScope(s)}
-                    >
-                      {s}
-                    </button>
-                  ))}
-                </div>
-                <label className="search">
-                  <Search />
-                  <input
-                    placeholder="Search projects"
-                    value={search}
-                    onChange={(e) => filter(e.target.value)}
-                  />
-                </label>
-              </div>
-              {projects.error?.message}
-              {!filtered.length && list.length > 0 && (
-                <div className="empty">
-                  <Search />
-                  <h2>No matching projects</h2>
-                  <button
-                    className="btn"
-                    onClick={() => {
-                      filter("");
-                      setScope("All");
-                    }}
-                  >
-                    Clear filters
-                  </button>
-                </div>
-              )}
-              {projects.isPending
-                ? "Loading…"
-                : filtered.map((p) => (
-                    <div className="entry projectRow" key={p.id}>
-                      <button
-                        className="grow"
-                        onClick={() => task(() => loadSaved(p.id))}
-                      >
-                        <Table2 />
-                        <div>
-                          <b>{p.name}</b>
-                          <small>
-                            {roleLabel(p.role)} · {p.description} {p.tables}{" "}
-                            tables · {new Date(p.updatedAt).toLocaleString()}
-                          </small>
-                        </div>
-                      </button>
-                      {p.role === "owner" && (
-                        <>
-                          <button
-                            className="btn"
-                            title="Add Collaborator"
-                            onClick={() => share(p)}
-                          >
-                            <Users /> Add Collaborator
-                          </button>
-                          <button
-                            className="icon"
-                            title="Rename"
-                            onClick={() => {
-                              pick(p);
-                              show("rename");
-                            }}
-                          >
-                            <PenLine />
-                          </button>
-                          <button
-                            className="icon"
-                            title="Duplicate"
-                            onClick={() =>
-                              task(async () => {
-                                await api(
-                                  "projects/" + p.id + "/duplicate",
-                                  "POST",
-                                  {},
-                                );
-                                invalidate();
-                              })
-                            }
-                          >
-                            <Copy />
-                          </button>
-                          <button
-                            className="icon danger"
-                            title="Delete"
-                            onClick={() => {
-                              pick(p);
-                              show("delete");
-                            }}
-                          >
-                            <Trash2 />
-                          </button>
-                        </>
-                      )}
-                    </div>
-                  ))}
-              {!list.length && !projects.isPending && (
-                <div className="empty">
-                  <div className="emptyMark">
-                    <Database />
-                  </div>
-                  <h2>Start your first project</h2>
-                  <p>
-                    Build from scratch, import a schema or ask Gemini to draft
-                    one.
-                  </p>
-                  <button className="primary" onClick={() => open(newDoc(-1))}>
-                    Create schema
-                  </button>
-                </div>
-              )}
-            </>
-          ) : (
-            <>
-              <div className="ff-label">Workspace</div>
-              <h1>Generation history</h1>
-              <p>
-                Reopen a snapshot with its original seed. The latest 100 runs
-                are shown.
-              </p>
-              {history.error?.message}
-              {history.data?.length === 0 && (
-                <div className="empty">
-                  Generate data in a saved project to see it here.
-                </div>
-              )}
-              {history.data?.map((run) => (
-                <div className="entry" key={run.id}>
-                  <History />
-                  <div className="grow">
-                    <b>
-                      {run.version.project.name} · v{run.version.revision}
-                    </b>
-                    <small>
-                      {new Date(run.createdAt).toLocaleString()} · Seed{" "}
-                      {run.seed} · {run.rows} rows · {run.duration} ms
-                    </small>
-                  </div>
-                  <button
-                    className="btn"
-                    onClick={() =>
-                      task(async () =>
-                        open({
-                          ...(await api("generations/" + run.id)),
-                          revision: 0,
-                          name:
-                            run.version.project.name.slice(0, 70) + " snapshot",
-                        }),
-                      )
-                    }
-                  >
-                    Open copy <ArrowRight />
-                  </button>
-                </div>
-              ))}
-            </>
-          )}
-        </main>
       ) : (
-        <Landing
-          brand={brand}
-          cards={cards}
-          logged={logged}
-          login={() => show("login")}
-          go={navigate}
-          start={(i, seed = 42) => open({ ...newDoc(i), seed })}
-        />
+        !dashboard && (
+          <Landing
+            brand={brand}
+            cards={cards}
+            logged={logged}
+            login={() => show("login")}
+            go={navigate}
+            start={(i, seed = 42) => open({ ...newDoc(i), seed })}
+          />
+        )
       )}
       {modal && (
         <div

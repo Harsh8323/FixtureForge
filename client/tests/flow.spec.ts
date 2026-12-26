@@ -12,10 +12,19 @@ test("guest editor, preview, full exports and persisted project history", async 
   await expect(page.locator(".inspector select").first()).toHaveValue(
     "Full name",
   );
+  await page
+    .getByTitle("More actions")
+    .filter({ visible: true })
+    .first()
+    .click();
   await button("Preview").click();
   await expect(page.locator("tbody tr")).toHaveCount(20);
   await button("Close preview").click();
-  await page.locator(".entity").first().getByText("Add column").click();
+  await page
+    .locator(".entity")
+    .first()
+    .getByRole("button", { name: "Add column" })
+    .click();
   await page.getByLabel("Column name").fill("country");
   await page.locator(".inspector select").first().selectOption("Country");
   await page.getByLabel("Rows", { exact: true }).fill("30");
@@ -47,6 +56,11 @@ test("guest editor, preview, full exports and persisted project history", async 
   await expect(page.getByText("✓ Saved")).toBeVisible();
   await button("Generate data").click();
   await button("Close preview").click();
+  await button("Runs").click();
+  await expect(page.locator(".runView tbody")).toContainText("843");
+  const pastDownload = page.waitForEvent("download");
+  await page.locator(".runView").getByRole("button", { name: "SQL" }).click();
+  expect(await (await pastDownload).failure()).toBeNull();
   await button("Back").click();
   await expect(page.locator(".entry")).toHaveCount(1);
   await page.locator(".links button").last().click();
@@ -54,6 +68,11 @@ test("guest editor, preview, full exports and persisted project history", async 
   await page.getByText("Open copy").click();
   await expect(page.getByLabel("Rows", { exact: true })).toHaveValue("33");
   await button("Back").click();
+  await page
+    .getByLabel("Project actions")
+    .filter({ visible: true })
+    .first()
+    .click();
   await button("Delete").click();
   await button("Delete permanently").click();
   await expect(page.locator(".entry")).toHaveCount(0);

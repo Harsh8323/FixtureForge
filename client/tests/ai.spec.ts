@@ -41,7 +41,7 @@ test("AI connection recovery, prompt validation, cancellation and retry", async 
   await page.goto("/");
   await page.getByRole("button", { name: "Dashboard" }).waitFor();
   await page.getByText("New project").click();
-  await page.getByText("Generate with AI").click();
+  await page.getByRole("button", { name: "Generate with AI" }).click();
   await page.getByText("Retry connection").click();
   const prompt = page.getByPlaceholder(/A library/);
   const submit = page.getByRole("button", {

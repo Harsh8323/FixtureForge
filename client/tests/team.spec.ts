@@ -45,7 +45,7 @@ test("share with another verified account, open view-only and apply a Gemini dra
       },
     }),
   );
-  await page.getByText("Generate with AI").click();
+  await page.getByRole("button", { name: "Generate with AI" }).click();
   await page.getByPlaceholder(/A library/).fill("books with an ID");
   await page.getByText("Generate schema", { exact: true }).click();
   await expect(page.locator(".handle b")).toHaveText("users");
@@ -82,7 +82,10 @@ test("share with another verified account, open view-only and apply a Gemini dra
   await page.getByTitle("Close collaborators").click();
   await page.getByTitle("Back", { exact: true }).click();
   await other.reload();
-  await other.getByText("Library", { exact: true }).click();
+  await other
+    .locator(".projectRow")
+    .getByText("Library", { exact: true })
+    .click();
   await expect(
     other.getByText("Collaborator (Editor)", { exact: true }),
   ).toBeVisible();
@@ -106,7 +109,10 @@ test("share with another verified account, open view-only and apply a Gemini dra
   await expect(other.locator(".projectRow")).toHaveCount(0);
   await other.getByRole("button", { name: "Shared", exact: true }).click();
   await expect(other.locator(".projectRow")).toHaveCount(1);
-  await page.getByText("Library", { exact: true }).click();
+  await page
+    .locator(".projectRow")
+    .getByText("Library", { exact: true })
+    .click();
   await expect(page.getByLabel("Table name")).toHaveValue("titles");
   await expect(page.getByText("Owner", { exact: true })).toBeVisible();
   await expect(

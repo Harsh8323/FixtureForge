@@ -2,7 +2,12 @@ import { test, expect } from "@playwright/test";
 test("paste a Prisma model and generate records", async ({ page }) => {
   await page.goto("/");
   await page.getByText("Try playground").click();
-  await page.getByText("Import SQL / Prisma").click();
+  await page
+    .getByTitle("More actions")
+    .filter({ visible: true })
+    .first()
+    .click();
+  await page.getByRole("button", { name: "Import SQL / Prisma" }).click();
   await page
     .getByLabel("SQL schema")
     .fill("model Customer {\n id Int @id\n email String @unique\n}");
@@ -18,7 +23,12 @@ test("import and export the full attached schema", async ({ page }) => {
   page.on("pageerror", (e) => errors.push(e.message));
   await page.goto("/");
   await page.getByText("Try playground").click();
-  await page.getByText("Import SQL / Prisma").click();
+  await page
+    .getByTitle("More actions")
+    .filter({ visible: true })
+    .first()
+    .click();
+  await page.getByRole("button", { name: "Import SQL / Prisma" }).click();
   await page
     .getByLabel("Schema file")
     .setInputFiles(process.env.FIXTURE_SCHEMA!);

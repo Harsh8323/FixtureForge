@@ -78,7 +78,7 @@ test("mouse can pan the canvas and undo a table drag in one step", async ({
   const area = (await canvas.boundingBox())!;
   const point = { x: area.x + area.width - 24, y: area.y + area.height - 24 };
   // Use a known blank part of the scrollable surface.
-  await canvas.evaluate((element) => element.scrollTo(500, 500));
+  await canvas.evaluate((element) => element.scrollTo(0, 500));
   const before = await canvas.evaluate((element) => element.scrollTop);
   await page.mouse.move(point.x, point.y);
   await page.mouse.down();

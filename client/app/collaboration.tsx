@@ -239,9 +239,11 @@ async function aiRequest(
 }
 
 export function AiDialog({
+  initialPrompt = "",
   close,
   apply,
 }: {
+  initialPrompt?: string;
   close: () => void;
   apply: (tables: Table[]) => void;
 }) {
@@ -260,7 +262,7 @@ export function AiDialog({
   const request = useRef<AbortController | null>(null);
   const [generating, setGenerating] = useState(false);
   useEffect(() => () => request.current?.abort(), []);
-  const [prompt, set] = useState(""),
+  const [prompt, set] = useState(initialPrompt),
     [result, preview] = useState<{ tables: Table[]; warnings: string[] }>();
   return (
     <div className="shade">
@@ -277,7 +279,7 @@ export function AiDialog({
         >
           <X />
         </button>
-        <h2>Generate a schema</h2>
+        <h2>Ask AI</h2>
         <small>
           Gemini 3.1 Flash-Lite · Use a free-tier project without billing
         </small>
@@ -405,6 +407,26 @@ export function AiDialog({
               });
             }}
           >
+            <div className="promptIdeas">
+              <p>
+                Describe a schema to generate. Review it before replacing your
+                tables.
+              </p>
+              {[
+                "Build a shop with customers and orders",
+                "Create a library with books and loans",
+                "Model a team with projects and tasks",
+              ].map((text) => (
+                <button
+                  type="button"
+                  key={text}
+                  disabled={busy}
+                  onClick={() => set(text)}
+                >
+                  {text}
+                </button>
+              ))}
+            </div>
             <label>
               Describe your app
               <textarea
