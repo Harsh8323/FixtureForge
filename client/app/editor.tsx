@@ -1,5 +1,5 @@
 import { Badge, cell, DataView, Runs, useSamples } from "./studio-data";
-import { useEffect, useRef, useState } from "react";
+import { useEffectEvent, useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { SchemaViewport, type SchemaViewportHandle } from "./schema-viewport";
 import { useDispatch, useSelector } from "react-redux";
@@ -196,11 +196,6 @@ export default function Editor({
       document.removeEventListener("keydown", escape);
     };
   }, [menu]);
-  useEffect(() => {
-    if (tables.length > 15 || viewTab !== "Schema") return;
-    const frame = requestAnimationFrame(() => fit());
-    return () => cancelAnimationFrame(frame);
-  }, [overlay === "ai"]);
   const changes = useQuery<{ role: string; revision: number }>({
     queryKey: ["revision", doc.id],
     queryFn: () => api("projects/" + doc.id + "/revision"),
@@ -291,7 +286,7 @@ export default function Editor({
         : "smooth",
     });
   }
-  function fit(source = tables) {
+  function fit(source = tables, automatic = false) {
     const view = viewport.current!;
     const el = view.element()!;
     if (!el.clientWidth) return;
@@ -301,11 +296,35 @@ export default function Editor({
     const height =
       Math.max(...source.map((t) => cardY(t) + 60 + t.columns.length * 32)) -
       top;
-    const room = el.clientHeight - (el.clientWidth < 660 ? 118 : 84);
+    const room = Math.max(
+      1,
+      el.clientHeight -
+        (el.clientHeight < 430 || el.clientWidth < 660 ? 68 : 84),
+    );
     const scale = Math.max(
       0.025,
-      Math.min((el.clientWidth - 92) / width, (room - 52) / height, 1),
+      Math.min(
+        (el.clientWidth - (el.clientWidth < 800 ? 36 : 92)) / width,
+        (room - 32) / height,
+        1,
+      ),
     );
+    // A whole-diagram overview can make text unreadable on phones. Keep
+    // the active card in reach and reserve explicit Fit for the full overview.
+    if (automatic && (scale < 0.72 || source.length > 15)) {
+      const active = source.find((tab) => tab.id === tid) ?? source[0];
+      const zoom = Math.min(
+        1,
+        Math.max(0.75, (room - 22) / (60 + active.columns.length * 32)),
+        Math.max(0.8, (el.clientWidth - 32) / cardWidth),
+      );
+      const height = (60 + active.columns.length * 32) * zoom;
+      view.setView(zoom, {
+        left: (cardX(active) + cardWidth / 2) * zoom - el.clientWidth / 2,
+        top: cardY(active) * zoom - Math.max(12, (room - height) / 2),
+      });
+      return;
+    }
     view.setView(scale, {
       left: (left + width / 2) * scale - el.clientWidth / 2,
       top: (top + height / 2) * scale - room / 2,
@@ -321,12 +340,24 @@ export default function Editor({
       return { ...tab, x: 40 + col * 316, y };
     });
     dispatch(patch({ tables: next }));
-    requestAnimationFrame(() => fit(next));
+    requestAnimationFrame(() => fit(next, true));
   }
+  const reframe = useEffectEvent(() => fit(tables, true));
   useEffect(() => {
-    if (tables.length > 15)
-      viewport.current?.setView(0.8, { left: 950, top: 785 });
-    else fit();
+    const el = viewport.current?.element();
+    if (!el) return;
+    let width = 0,
+      height = 0;
+    const observer = new ResizeObserver(() => {
+      // Hidden tabs should retain the user's pan and zoom when reopened.
+      if (!el.clientWidth || !el.clientHeight) return;
+      if (width === el.clientWidth && height === el.clientHeight) return;
+      width = el.clientWidth;
+      height = el.clientHeight;
+      reframe();
+    });
+    observer.observe(el);
+    return () => observer.disconnect();
   }, []);
   async function persist() {
     if (viewer || !doc.id || tables === saved.current) return true;
@@ -730,12 +761,13 @@ export default function Editor({
         {!doc.id && (
           <button
             className="btn saveDoc"
+            title={logged ? "Save project" : "Sign in to save"}
             aria-label={logged ? "Save project" : "Sign in to save"}
             onClick={save}
             disabled={busy || saving}
           >
             <Save />
-            {logged ? "Save project" : "Sign in to save"}
+            <span>{logged ? "Save project" : "Sign in to save"}</span>
           </button>
         )}
         {doc.id && owner && (
@@ -754,18 +786,21 @@ export default function Editor({
         )}
         <button
           className="primary"
+          title="Generate data"
           aria-label="Generate data"
           disabled={busy || saving}
           onClick={() => generate(false)}
         >
           <Download />
-          {busy ? (
-            "Working…"
-          ) : (
-            <>
-              Generate<span className="sr-only"> data</span>
-            </>
-          )}
+          <span>
+            {busy ? (
+              "Working…"
+            ) : (
+              <>
+                Generate<span className="sr-only"> data</span>
+              </>
+            )}
+          </span>
         </button>
       </div>
       {(outdated || changes.isError) && (
@@ -795,9 +830,7 @@ export default function Editor({
             panel(next.length > 10 ? "tables" : "");
             open("");
             filter("");
-            if (next.length > 15)
-              viewport.current?.setView(0.8, { left: 950, top: 785 });
-            else fit(next);
+            requestAnimationFrame(() => viewport.current && fit(next, true));
           }}
         />
       )}
@@ -971,66 +1004,72 @@ export default function Editor({
                   {!viewer && (
                     <button
                       className="btn"
+                      aria-label="Add table"
                       title="Add table"
                       disabled={tables.length >= 150}
                       onClick={addTable}
                     >
-                      <Plus /> Table
+                      <Plus />
+                      <span>Table</span>
                     </button>
                   )}
-                  <i className="separator" />
-                  {!viewer && (
-                    <>
-                      <button
-                        className="icon"
-                        aria-label="Undo"
-                        title="Undo (Ctrl+Z)"
-                        disabled={!history.past || busy}
-                        onClick={history.undo}
-                      >
-                        <Undo2 />
-                      </button>
-                      <button
-                        className="icon"
-                        aria-label="Redo"
-                        title="Redo (Ctrl+Shift+Z)"
-                        disabled={!history.future || busy}
-                        onClick={history.redo}
-                      >
-                        <Redo2 />
-                      </button>
-                      <button
-                        className="icon"
-                        title="Auto arrange"
-                        onClick={arrange}
-                      >
-                        <Network />
-                      </button>
-                    </>
-                  )}
-                  <div className="segment">
-                    {["Sample", "Types", "Rules"].map((m) => (
-                      <button
-                        key={m}
-                        aria-pressed={mode === m}
-                        onClick={() => setMode(m)}
-                      >
-                        {m}
-                      </button>
-                    ))}
+                  <div className="dockExtras">
+                    <i className="separator" />
+                    {!viewer && (
+                      <>
+                        <button
+                          className="icon"
+                          aria-label="Undo"
+                          title="Undo (Ctrl+Z)"
+                          disabled={!history.past || busy}
+                          onClick={history.undo}
+                        >
+                          <Undo2 />
+                        </button>
+                        <button
+                          className="icon"
+                          aria-label="Redo"
+                          title="Redo (Ctrl+Shift+Z)"
+                          disabled={!history.future || busy}
+                          onClick={history.redo}
+                        >
+                          <Redo2 />
+                        </button>
+                        <button
+                          className="icon"
+                          title="Auto arrange"
+                          onClick={arrange}
+                        >
+                          <Network />
+                        </button>
+                      </>
+                    )}
+                    <div className="segment">
+                      {["Sample", "Types", "Rules"].map((m) => (
+                        <button
+                          key={m}
+                          aria-pressed={mode === m}
+                          onClick={() => setMode(m)}
+                        >
+                          {m}
+                        </button>
+                      ))}
+                    </div>
+                    <button
+                      className="icon"
+                      title="Randomize seed"
+                      onClick={() =>
+                        dispatch(
+                          patch({
+                            seed: Math.floor(Math.random() * 2147483647),
+                          }),
+                        )
+                      }
+                    >
+                      <Dices />
+                    </button>
+                    <i className="separator" />
                   </div>
-                  <button
-                    className="icon"
-                    title="Randomize seed"
-                    onClick={() =>
-                      dispatch(
-                        patch({ seed: Math.floor(Math.random() * 2147483647) }),
-                      )
-                    }
-                  >
-                    <Dices />
-                  </button>
-                  <i className="separator" />
                 </>
               }
               afterZoom={
@@ -1049,7 +1088,7 @@ export default function Editor({
                       disabled={busy || saving}
                     >
                       <Sparkles />
-                      Ask AI
+                      <span>Ask AI</span>
                     </button>
                   )}
                 </>

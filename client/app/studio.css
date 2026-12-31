@@ -1997,3 +1997,301 @@
 .studio .trace:not(.traceEmpty) > * {
   flex-shrink: 0;
 }
+
+/* Size the controls against the usable canvas, including open side panels. */
+.studio .stage {
+  container-type: inline-size;
+}
+.studio .tools {
+  flex-wrap: nowrap;
+}
+.studio .dockExtras {
+  display: contents;
+}
+.studio .tools .dockToggle {
+  display: none;
+}
+@container (max-width:810px) {
+  .studio .tools .dockToggle {
+    display: flex;
+  }
+  .studio .tools .dockExtras,
+  .studio .tools .separator {
+    display: none;
+  }
+  .studio .tools[data-expanded="true"] .dockExtras {
+    display: flex;
+    position: absolute;
+    bottom: calc(100% + 8px);
+    left: 50%;
+    transform: translateX(-50%);
+    background: var(--bg);
+    border: 1px solid var(--edge);
+    padding: 6px;
+    border-radius: 15px;
+    box-shadow: var(--shade);
+    width: max-content;
+    max-width: calc(100cqw - 16px);
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    flex-wrap: wrap;
+  }
+  .studio .tools .segment {
+    margin: 0;
+  }
+  .studio .tools .icon,
+  .studio .tools .btn,
+  .studio .tools .schemaZoomValue {
+    min-width: 38px;
+    min-height: 38px;
+  }
+  .studio .tools .schemaZoomValue {
+    padding: 0 3px;
+    font-size: 14px;
+  }
+  .studio .tools .btn {
+    width: auto;
+    font-size: 14px;
+  }
+  .studio .tools {
+    bottom: 9px;
+    padding: 5px;
+    gap: 3px;
+  }
+}
+@container (max-width:410px) {
+  .studio .tools .btn span {
+    display: none;
+  }
+  .studio .tools .btn {
+    padding: 0;
+  }
+  .studio .tools .icon,
+  .studio .tools .btn {
+    min-width: clamp(32px, 11cqw, 40px);
+  }
+}
+@media (max-width: 1360px) {
+  .studio .toolbar .studioTabs {
+    position: static;
+    transform: none;
+    margin-left: auto;
+  }
+  .studio .toolbar .projectTitle {
+    min-width: 0;
+    max-width: 22vw;
+  }
+  .studio .toolbar .spacer {
+    display: block;
+    flex: 1 1 0;
+  }
+  .studio .toolbar .saveStatus {
+    display: none;
+  }
+  .studio .toolbar .studioRole {
+    max-width: 12vw;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .studio .toolbar .btn {
+    font-size: 14px;
+    gap: 6px;
+  }
+}
+@media (max-width: 980px) {
+  .studio .toolbar {
+    padding: 6px 10px;
+    min-height: 0;
+    gap: 6px;
+    flex: none;
+  }
+  .studio .toolbar .btn:is(.saveDoc, .shareBtn) {
+    min-width: 38px;
+    width: 38px;
+    min-height: 38px;
+    flex: none;
+    padding: 0;
+  }
+  .studio .toolbar :is(.saveDoc, .shareBtn) span {
+    display: none;
+  }
+  .studio .toolbar .primary {
+    min-width: max-content;
+    min-height: 38px;
+    padding-inline: 12px;
+    gap: 6px;
+    font-size: 14px;
+  }
+  .studio .toolbar .saveIcon {
+    display: flex;
+    font-size: 12px;
+  }
+  .studio .toolbar .projectTitle {
+    font-size: 15px;
+    max-width: 24vw;
+  }
+  .studio .toolbar .studioTabs button {
+    padding-inline: 9px;
+    font-size: 14px;
+  }
+  .studio .toolbar .seedControl {
+    padding-left: 8px;
+    gap: 6px;
+    font-size: 13px;
+  }
+  .studio .toolbar .seedControl input {
+    font-size: 13px;
+  }
+  .studio .mobilebar {
+    padding: 2px 12px;
+  }
+  .studio .mobilebar button {
+    min-height: 36px;
+  }
+  .studio .inspector,
+  .studio .tableDrawer {
+    overscroll-behavior: contain;
+  }
+}
+@media (max-width: 800px) {
+  .studio .toolbar {
+    padding: 6px 8px 48px;
+  }
+  .studio .toolbar .studioTabs {
+    position: absolute;
+    left: auto;
+    right: 8px;
+    bottom: 7px;
+  }
+  .studio .toolbar .seedControl {
+    position: absolute;
+    bottom: 7px;
+    left: 8px;
+  }
+  .studio .toolbar .projectTitle {
+    max-width: none;
+    flex: 1 1 auto;
+  }
+  .studio .toolbar .spacer {
+    display: none;
+  }
+  .studio .toolbar .seedControl input {
+    max-width: calc(100vw - 255px);
+    min-width: 44px;
+  }
+}
+@media (max-width: 420px) {
+  .studio .toolbar {
+    gap: 4px;
+    padding-inline: 5px;
+  }
+  .studio .toolbar .studioTabs button {
+    font-size: 13px;
+    padding-inline: 7px;
+  }
+  .studio .toolbar .seedControl {
+    padding-left: 6px;
+    gap: 5px;
+  }
+  .studio .toolbar .seedControl input {
+    max-width: calc(100vw - 232px);
+  }
+  .studio .toolbar .primary {
+    padding-inline: 8px;
+    font-size: 13px;
+  }
+  .studio .toolbar .projectTitle {
+    font-size: 14px;
+  }
+  .studio .toolbar .saveIcon {
+    font-size: 11px;
+  }
+  .studio .trace {
+    max-width: 100%;
+  }
+  .studio .dataBar {
+    gap: 4px;
+    padding-inline: 6px;
+  }
+  .studio .dataBar .btn {
+    min-width: max-content;
+  }
+  .studio .dataBar small {
+    font-size: 11px;
+  }
+  .desk .deskHead {
+    flex-wrap: wrap;
+  }
+  .desk .deskHead h1 {
+    font-size: 14px;
+  }
+  .desk .deskHead .btn,
+  .desk .deskHead .primary {
+    min-width: 0;
+    padding-inline: 6px;
+  }
+}
+@media (max-width: 355px) {
+  .studio .toolbar .primary svg {
+    display: none;
+  }
+  .studio .toolbar .studioTabs button {
+    padding-inline: 5px;
+  }
+  .studio .toolbar .seedControl input {
+    max-width: calc(100vw - 204px);
+    font-size: 12px;
+  }
+  .studio .toolbar .seedControl {
+    font-size: 12px;
+  }
+}
+@media (max-height: 500px) and (orientation: landscape) {
+  .studio .toolbar {
+    padding-block: 3px;
+    min-height: 44px;
+  }
+  .studio .toolbar .studioTabs,
+  .studio .toolbar .seedControl {
+    position: static;
+  }
+  .studio .toolbar .studioTabs button {
+    padding-inline: 5px;
+    font-size: 12px;
+  }
+  .studio .toolbar .seedControl input {
+    max-width: 110px;
+  }
+  .studio .toolbar .primary span {
+    display: none;
+  }
+  .studio .toolbar button.primary {
+    font-size: 0;
+    gap: 0;
+    padding: 0;
+    min-width: 36px;
+    width: 36px;
+  }
+  .studio .toolbar .primary svg {
+    display: block;
+  }
+  .studio .toolbar .projectTitle {
+    max-width: 18vw;
+  }
+  .studio .mobilebar {
+    padding-block: 0;
+  }
+  .studio .mobilebar button {
+    min-height: 31px;
+  }
+  .studio .trace {
+    top: 94px;
+  }
+  .studio .inspector .inspectTop {
+    height: 52px;
+  }
+  .studio .inspectorBody {
+    height: calc(100% - 52px);
+  }
+}

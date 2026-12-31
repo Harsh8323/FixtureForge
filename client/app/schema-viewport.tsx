@@ -8,7 +8,7 @@ import {
   type ReactNode,
   type Ref,
 } from "react";
-import { Minus, Plus } from "lucide-react";
+import { Minus, Plus, SlidersHorizontal } from "lucide-react";
 import "./schema-viewport.css";
 
 const MIN_ZOOM = 0.025;
@@ -51,6 +51,7 @@ export function SchemaViewport({
   afterZoom: ReactNode;
   children: ReactNode;
 }) {
+  const [expanded, expand] = useState(false);
   const canvas = useRef<HTMLDivElement>(null);
   const currentZoom = useRef(1);
   const pending = useRef<View | null>(null);
@@ -267,14 +268,31 @@ export function SchemaViewport({
             "--schema-height": height + "px",
           } as CSSProperties
         }
-        onPointerDown={onBackgroundPointerDown}
+        onPointerDown={(e) => {
+          expand(false);
+          onBackgroundPointerDown(e);
+        }}
       >
         <div className="schemaExtent">
           <div className="plane">{children}</div>
         </div>
       </div>
-      <div className="tools" role="group" aria-label="Schema controls">
+      <div
+        className="tools"
+        data-expanded={expanded}
+        role="group"
+        aria-label="Schema controls"
+      >
         {beforeZoom}
+        <button
+          className="icon dockToggle"
+          title="Canvas options"
+          aria-label="Canvas options"
+          aria-expanded={expanded}
+          onClick={() => expand(!expanded)}
+        >
+          <SlidersHorizontal />
+        </button>
         <span id="schema-zoom-help" className="sr-only">
           Scroll or pinch over the canvas to zoom. Drag to pan. You can also use
           the zoom buttons.
