@@ -390,6 +390,7 @@ export default function Editor({
     const id = setTimeout(() => void persist(), 950);
     return () => clearTimeout(id);
   }, [tables, doc.revision]);
+  const returnFocus = useRef<HTMLButtonElement | null>(null);
   async function generate(preview: boolean) {
     wait(true);
     fail("");
@@ -687,7 +688,10 @@ export default function Editor({
       className="icon menuTrigger"
       title="More actions"
       aria-expanded={menu}
-      onClick={() => showMenu(!menu)}
+      onClick={(e) => {
+        returnFocus.current = e.currentTarget;
+        showMenu(!menu);
+      }}
     >
       <Ellipsis />
     </button>
@@ -789,7 +793,10 @@ export default function Editor({
           title="Generate data"
           aria-label="Generate data"
           disabled={busy || saving}
-          onClick={() => generate(false)}
+          onClick={(e) => {
+            returnFocus.current = e.currentTarget;
+            void generate(false);
+          }}
         >
           <Download />
           <span>
@@ -1345,26 +1352,57 @@ export default function Editor({
                     </select>
                   </label>
                 )}
-                {!c.target && ["Integer", "Decimal"].includes(c.kind) && (
-                  <div className="row">
-                    <label>
-                      Min
-                      <input
-                        type="number"
-                        value={c.min ?? 1}
-                        onChange={(e) => edit({ min: +e.target.value })}
-                      />
-                    </label>
-                    <label>
-                      Max
-                      <input
-                        type="number"
-                        value={c.max ?? 100}
-                        onChange={(e) => edit({ max: +e.target.value })}
-                      />
-                    </label>
-                  </div>
+                {c.kind === "Reference" && !c.target && (
+                  <label>
+                    Minimum per parent
+                    <input
+                      type="number"
+                      min={0}
+                      max={10000}
+                      value={c.minPerParent ?? ""}
+                      placeholder="0"
+                      onChange={(e) =>
+                        edit({ minPerParent: +e.target.value || undefined })
+                      }
+                    />
+                  </label>
                 )}
+                {(c.after || c.sumOf) && (
+                  <label className="row">
+                    <input
+                      type="checkbox"
+                      checked={!c.ruleDisabled}
+                      onChange={(e) =>
+                        edit({ ruleDisabled: !e.target.checked })
+                      }
+                    />
+                    {c.after
+                      ? "On or after customer signup"
+                      : "Sum item quantities × product prices"}
+                  </label>
+                )}
+                {!c.target &&
+                  (!c.sumOf || c.ruleDisabled) &&
+                  ["Integer", "Decimal"].includes(c.kind) && (
+                    <div className="row">
+                      <label>
+                        Min
+                        <input
+                          type="number"
+                          value={c.min ?? 1}
+                          onChange={(e) => edit({ min: +e.target.value })}
+                        />
+                      </label>
+                      <label>
+                        Max
+                        <input
+                          type="number"
+                          value={c.max ?? 100}
+                          onChange={(e) => edit({ max: +e.target.value })}
+                        />
+                      </label>
+                    </div>
+                  )}
 
                 {["Decimal", "Computed"].includes(c.kind) && (
                   <label>
@@ -1424,33 +1462,35 @@ export default function Editor({
                 ) : (
                   <ExtraFields c={c} t={t} edit={edit} />
                 )}
-                {!fixed && c.kind !== "Computed" && (
-                  <>
-                    <label className="nullRate">
-                      Left empty
-                      <div>
+                {!fixed &&
+                  c.kind !== "Computed" &&
+                  ((!c.after && !c.sumOf) || c.ruleDisabled) && (
+                    <>
+                      <label className="nullRate">
+                        Left empty
+                        <div>
+                          <input
+                            aria-label="Left empty (%)"
+                            type="number"
+                            min={0}
+                            max={100}
+                            value={c.nulls ?? 0}
+                            onChange={(e) => edit({ nulls: +e.target.value })}
+                          />
+                          %
+                        </div>
+                      </label>
+                      <label className="row">
                         <input
-                          aria-label="Left empty (%)"
-                          type="number"
-                          min={0}
-                          max={100}
-                          value={c.nulls ?? 0}
-                          onChange={(e) => edit({ nulls: +e.target.value })}
+                          type="checkbox"
+                          checked={!!c.unique}
+                          disabled={!!c.weights}
+                          onChange={(e) => edit({ unique: e.target.checked })}
                         />
-                        %
-                      </div>
-                    </label>
-                    <label className="row">
-                      <input
-                        type="checkbox"
-                        checked={!!c.unique}
-                        disabled={!!c.weights}
-                        onChange={(e) => edit({ unique: e.target.checked })}
-                      />
-                      No repeats
-                    </label>
-                  </>
-                )}
+                        No repeats
+                      </label>
+                    </>
+                  )}
               </fieldset>
               <section className="firstValues">
                 <h3>First values</h3>
@@ -1546,7 +1586,10 @@ export default function Editor({
         <Preview
           result={result.output}
           doc={result.document}
-          close={() => show(undefined)}
+          close={() => {
+            show(undefined);
+            requestAnimationFrame(() => returnFocus.current?.focus());
+          }}
         />
       )}
     </div>
@@ -1565,6 +1608,13 @@ function Preview({
     [page, go] = useState(0),
     [error, fail] = useState(""),
     [busy, wait] = useState(false);
+  const modal = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    const dialog = modal.current!;
+    dialog.showModal();
+    dialog.querySelector("button")?.focus();
+    return () => dialog.close();
+  }, []);
   const records = result.data[tab];
   async function download(format: string) {
     wait(true);
@@ -1588,114 +1638,135 @@ function Preview({
     }
   }
   return (
-    <div className="shade">
-      <section role="dialog" className="dialog preview">
-        <button className="icon close" title="Close preview" onClick={close}>
-          <X />
-        </button>
-        <h2>{result.preview ? "Data preview" : "Dataset generated"}</h2>
-        <small>
-          {result.preview ? "First 20 rows per table · " : ""}
-          {result.rows} total rows · {result.duration} ms · Seed {doc.seed}
-        </small>
-        {doc.tables.length > 10 && (
-          <select
-            aria-label="Preview table"
-            value={tab}
-            onChange={(e) => {
-              set(e.target.value);
+    <dialog
+      className="dialog preview"
+      ref={modal}
+      aria-labelledby="dataset-title"
+      aria-modal="true"
+      onCancel={(e) => {
+        e.preventDefault();
+        close();
+      }}
+      onKeyDown={(e) => {
+        if (e.key !== "Tab") return;
+        const buttons = e.currentTarget.querySelectorAll<HTMLElement>(
+          "button:enabled,select:enabled,[tabindex='0']",
+        );
+        const first = buttons[0],
+          last = buttons[buttons.length - 1];
+        if (e.shiftKey ? e.target === first : e.target === last) {
+          e.preventDefault();
+          (e.shiftKey ? last : first).focus();
+        }
+      }}
+    >
+      <button className="icon close" title="Close preview" onClick={close}>
+        <X />
+      </button>
+      <h2 id="dataset-title">
+        {result.preview ? "Data preview" : "Dataset generated"}
+      </h2>
+      <small>
+        {result.preview ? "First 20 rows per table · " : ""}
+        {result.rows} total rows · {result.duration} ms · Seed {doc.seed}
+      </small>
+      {doc.tables.length > 10 && (
+        <select
+          aria-label="Preview table"
+          value={tab}
+          onChange={(e) => {
+            set(e.target.value);
+            go(0);
+          }}
+        >
+          {doc.tables.map((x) => (
+            <option key={x.id} value={x.name}>
+              {x.name} ({x.count})
+            </option>
+          ))}
+        </select>
+      )}
+      <div className="tabs">
+        {doc.tables.map((t) => (
+          <button
+            key={t.id}
+            className={tab === t.name ? "active" : ""}
+            onClick={() => {
+              set(t.name);
               go(0);
             }}
           >
-            {doc.tables.map((x) => (
-              <option key={x.id} value={x.name}>
-                {x.name} ({x.count})
-              </option>
-            ))}
-          </select>
-        )}
-        <div className="tabs">
-          {doc.tables.map((t) => (
-            <button
-              key={t.id}
-              className={tab === t.name ? "active" : ""}
-              onClick={() => {
-                set(t.name);
-                go(0);
-              }}
-            >
-              {t.name} ({t.count})
-            </button>
-          ))}
-        </div>
-        <div className="gridbox">
-          <table>
-            <thead>
-              <tr>
-                {Object.keys(records[0]).map((k) => (
-                  <th key={k}>{k}</th>
+            {t.name} ({t.count})
+          </button>
+        ))}
+      </div>
+      <div className="gridbox">
+        <table>
+          <thead>
+            <tr>
+              {Object.keys(records[0]).map((k) => (
+                <th key={k}>{k}</th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {records.slice(page * 20, page * 20 + 20).map((r, i) => (
+              <tr key={i}>
+                {Object.entries(r).map(([k, v]) => (
+                  <td key={k}>
+                    {v === null ? (
+                      <em>NULL</em>
+                    ) : typeof v === "object" ? (
+                      JSON.stringify(v)
+                    ) : (
+                      String(v)
+                    )}
+                  </td>
                 ))}
               </tr>
-            </thead>
-            <tbody>
-              {records.slice(page * 20, page * 20 + 20).map((r, i) => (
-                <tr key={i}>
-                  {Object.entries(r).map(([k, v]) => (
-                    <td key={k}>
-                      {v === null ? (
-                        <em>NULL</em>
-                      ) : typeof v === "object" ? (
-                        JSON.stringify(v)
-                      ) : (
-                        String(v)
-                      )}
-                    </td>
-                  ))}
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-        <div className="row pages">
-          <small>
-            Page {page + 1} of {Math.ceil(records.length / 20)}
-          </small>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <div className="row pages">
+        <small>
+          Page {page + 1} of {Math.ceil(records.length / 20)}
+        </small>
+        <button
+          title="Previous page"
+          className="icon"
+          disabled={!page}
+          onClick={() => go(page - 1)}
+        >
+          <ChevronLeft />
+        </button>
+        <button
+          title="Next page"
+          className="icon"
+          disabled={(page + 1) * 20 >= records.length}
+          onClick={() => go(page + 1)}
+        >
+          <ChevronRight />
+        </button>
+      </div>
+      <div className="row exports">
+        <b>Export full data</b>
+        <div className="spacer" />
+        {["csv", "json", "sql"].map((f) => (
           <button
-            title="Previous page"
-            className="icon"
-            disabled={!page}
-            onClick={() => go(page - 1)}
+            className={f === "sql" ? "primary" : "btn"}
+            disabled={busy}
+            key={f}
+            onClick={() => download(f)}
           >
-            <ChevronLeft />
+            <Download />
+            {f === "csv" ? tab + " · " : ""}
+            {f.toUpperCase()}
           </button>
-          <button
-            title="Next page"
-            className="icon"
-            disabled={(page + 1) * 20 >= records.length}
-            onClick={() => go(page + 1)}
-          >
-            <ChevronRight />
-          </button>
-        </div>
-        <div className="row exports">
-          <b>Export full data</b>
-          <div className="spacer" />
-          {["csv", "json", "sql"].map((f) => (
-            <button
-              className={f === "sql" ? "primary" : "btn"}
-              disabled={busy}
-              key={f}
-              onClick={() => download(f)}
-            >
-              <Download />
-              {f === "csv" ? tab + " · " : ""}
-              {f.toUpperCase()}
-            </button>
-          ))}
-        </div>
-        {error && <p className="danger">{error}</p>}
-      </section>
-    </div>
+        ))}
+      </div>
+      {error && <p className="danger">{error}</p>}
+    </dialog>
   );
 }
 

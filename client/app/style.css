@@ -692,7 +692,16 @@ aside > input {
 .mobilebar {
   display: none;
 }
-.preview {
+dialog.preview::backdrop {
+  background: #140d098c;
+  backdrop-filter: blur(9px);
+}
+dialog.preview {
+  margin: auto;
+  color: inherit;
+  max-width: 96vw;
+}
+dialog.preview[open] {
   width: min(1000px, 96vw);
   display: flex;
   flex-direction: column;

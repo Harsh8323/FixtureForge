@@ -6,6 +6,16 @@ export type Column = {
   unique?: boolean;
   nulls?: number;
   ref?: string;
+  minPerParent?: number;
+  after?: { via: string; column: string };
+  sumOf?: {
+    table: string;
+    via: string;
+    quantity: string;
+    lookup: string;
+    price: string;
+  };
+  ruleDisabled?: boolean;
   target?: string;
   group?: string;
   list?: boolean;
@@ -117,6 +127,33 @@ function table(
     ],
   };
 }
+function commerceRules(t: Table): Table {
+  return {
+    ...t,
+    columns: t.columns.map((c) => {
+      if (t.id === "customers" && c.id === "created_at")
+        return { ...c, end: "2026-11-30" };
+      if (t.id === "orders" && c.id === "placed_at")
+        return { ...c, after: { via: "customer_id", column: "created_at" } };
+      if (t.id === "orders" && c.id === "total")
+        return {
+          ...c,
+          sumOf: {
+            table: "order_items",
+            via: "order_id",
+            quantity: "quantity",
+            lookup: "product_id",
+            price: "price",
+          },
+        };
+      if (t.id === "order_items" && c.id === "order_id")
+        return { ...c, minPerParent: 1 };
+      if (t.id === "order_items" && c.id === "quantity")
+        return { ...c, min: 1, max: 5 };
+      return c;
+    }),
+  };
+}
 export const templates = [
   {
     name: "E-commerce",
@@ -160,7 +197,7 @@ export const templates = [
         "product_id:Reference:products",
         "quantity:Integer",
       ),
-    ],
+    ].map(commerceRules),
   },
   {
     name: "SaaS workspace",
@@ -345,18 +382,20 @@ export const storefront: Doc = {
       "rating:Integer",
       "body:Enum:Great quality, Fits perfectly, Second one I bought, Arrived on time",
     ),
-  ].map((t, i) => ({
-    ...t,
-    columns: t.columns.map((c) => {
-      if (c === pk && i < 3) return { ...c, kind: "UUID" };
-      if (c.name === "status") return { ...c, weights: [71, 12, 9, 8] };
-      if (c.name === "quantity" || c.name === "rating")
-        return { ...c, min: 1, max: 5 };
-      if (c.name === "placed_at")
-        return { ...c, start: "2026-12-01", end: "2026-12-12" };
-      if (c.name === "shipped_at")
-        return { ...c, start: "2026-12-13", end: "2026-12-31" };
-      return c;
-    }),
-  })),
+  ]
+    .map(commerceRules)
+    .map((t, i) => ({
+      ...t,
+      columns: t.columns.map((c) => {
+        if (c === pk && i < 3) return { ...c, kind: "UUID" };
+        if (c.name === "status") return { ...c, weights: [71, 12, 9, 8] };
+        if (c.name === "quantity" || c.name === "rating")
+          return { ...c, min: 1, max: 5 };
+        if (c.name === "placed_at")
+          return { ...c, start: "2026-12-01", end: "2026-12-12" };
+        if (c.name === "shipped_at")
+          return { ...c, start: "2026-12-13", end: "2026-12-31" };
+        return c;
+      }),
+    })),
 };

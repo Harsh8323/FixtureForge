@@ -51,6 +51,12 @@ const column = z.object({
   unique: z.boolean().optional(),
   nulls: z.int().min(0).max(100).optional(),
   ref: id.optional(),
+  minPerParent: z.int().min(1).max(10000).optional(),
+  after: z.object({ via: id, column: id }).optional(),
+  sumOf: z
+    .object({ table: id, via: id, quantity: id, lookup: id, price: id })
+    .optional(),
+  ruleDisabled: z.boolean().optional(),
   target: id.optional(),
   group: id.optional(),
   list: z.boolean().optional(),
@@ -359,10 +365,173 @@ function generator(
     }
   };
 }
+type Table = Tables[number];
+function field(table: Table, id: string, kinds: string[], label: string) {
+  const c = table.columns.find((x) => x.id === id);
+  check(
+    c &&
+      kinds.includes(c.kind) &&
+      !c.list &&
+      !c.json &&
+      !c.target &&
+      !c.nulls &&
+      !table.prisma,
+    label +
+      ": expected a required " +
+      kinds.join(" or ") +
+      " field for " +
+      table.name +
+      "." +
+      id +
+      ".",
+  );
+  return c;
+}
+function related(tables: Tables, table: Table, id: string, label: string) {
+  const key = field(table, id, ["Reference"], label);
+  const parent = tables.find((t) => t.id === key.ref);
+  check(parent && !parent.prisma, label + ": select a referenced table.");
+  return { key, parent };
+}
+function indexRows(table: Table, data: Data) {
+  const pk = table.columns[0].name;
+  return new Map(data[table.name].map((row) => [row[pk], row]));
+}
+
+// Plan each constraint once, using stable IDs even when a user renames fields.
+function relationalRules(
+  tables: Tables,
+  t: Table,
+  data: Data,
+  r: () => number,
+) {
+  const references: Array<() => void> = [];
+  const dates: Array<() => void> = [];
+  const totals: Array<() => void> = [];
+  for (const c of t.columns) {
+    const label = t.name + "." + c.name;
+    if (c.minPerParent) {
+      const { parent } = related(tables, t, c.id, label);
+      const required = c.minPerParent * parent.count;
+      check(
+        t.count >= required,
+        label +
+          ": need at least " +
+          required +
+          " rows to provide " +
+          c.minPerParent +
+          " per " +
+          parent.name +
+          " row.",
+      );
+      if (!c.unique)
+        references.push(() => {
+          // Reserve shuffled slots for mandatory links. Remaining links stay random.
+          const slots = data[t.name].slice();
+          for (let i = 0; i < required; i++) {
+            const j = i + Math.floor(r() * (slots.length - i));
+            [slots[i], slots[j]] = [slots[j], slots[i]];
+            slots[i][c.name] =
+              data[parent.name][i % parent.count][parent.columns[0].name];
+          }
+        });
+    }
+    if (c.ruleDisabled) continue;
+    if (c.after) {
+      const dateKinds = ["Date", "Timestamp"];
+      field(t, c.id, dateKinds, label);
+      check(!c.unique, label + ": date constraints require uniqueness off.");
+      const { parent, key } = related(tables, t, c.after.via, label);
+      const source = field(parent, c.after.column, dateKinds, label);
+      const { start, step, size } = domain(c);
+      const end = start + size * step;
+      dates.push(() => {
+        const parents = indexRows(parent, data);
+        for (const row of data[t.name]) {
+          const value = parents.get(row[key.name])![source.name] as string;
+          const instant = Date.parse(
+            value + (source.kind === "Timestamp" ? "Z" : ""),
+          );
+          const earliest = Math.max(start, Math.ceil(instant / step) * step);
+          check(
+            earliest < end,
+            label +
+              ": date range ends before " +
+              parent.name +
+              "." +
+              source.name +
+              ".",
+          );
+          const time =
+            earliest + Math.floor(r() * ((end - earliest) / step)) * step;
+          row[c.name] = new Date(time)
+            .toISOString()
+            .slice(0, c.kind === "Date" ? 10 : 19);
+        }
+      });
+    }
+    if (c.sumOf) {
+      field(t, c.id, ["Decimal"], label);
+      check(!c.unique, label + ": derived totals require uniqueness off.");
+      const rule = c.sumOf;
+      const child = tables.find((x) => x.id === rule.table);
+      check(child, label + ": missing detail table.");
+      const { key, parent } = related(tables, child, rule.via, label);
+      check(
+        parent === t,
+        label + ": detail rows must reference " + t.name + ".",
+      );
+      const qty = field(child, rule.quantity, ["Integer"], label);
+      const lookup = related(tables, child, rule.lookup, label);
+      const price = field(
+        lookup.parent,
+        rule.price,
+        ["Decimal", "Integer"],
+        label,
+      );
+      check(
+        !price.sumOf || price.ruleDisabled,
+        label + ": price cannot itself be a derived total.",
+      );
+      const scale =
+        10 ** (price.kind === "Integer" ? 0 : (price.precision ?? 2));
+      totals.push(() => {
+        const prices = indexRows(lookup.parent, data);
+        const sums = new Map<Value, number>();
+        for (const line of data[child.name]) {
+          const unit = prices.get(line[lookup.key.name])![price.name] as number;
+          const id = line[key.name];
+          const amount = Math.round(unit * scale) * (line[qty.name] as number);
+          const sum = (sums.get(id) ?? 0) + amount;
+          check(
+            Number.isSafeInteger(amount) && Number.isSafeInteger(sum),
+            label + ": total exceeds safe precision.",
+          );
+          sums.set(id, sum);
+        }
+        for (const row of data[t.name]) {
+          const amount = sums.get(row[t.columns[0].name]) ?? 0;
+          // Round in minor units before converting back to decimal.
+          const precision = 10 ** (c.precision ?? 2);
+          const divisor = scale / precision;
+          row[c.name] =
+            divisor > 1
+              ? (Math.sign(amount) * Math.round(Math.abs(amount) / divisor)) /
+                precision
+              : amount / scale;
+        }
+      });
+    }
+  }
+  return { references, dates, totals };
+}
 export function generate(tables: Tables, seed: number) {
   const data: Data = Object.create(null),
     r = random(seed);
+  const totals: Array<() => void> = [];
   for (const t of order(tables)) {
+    const rules = relationalRules(tables, t, data, r);
+    totals.push(...rules.totals);
     const gens = t.columns.map((c, i) => {
       const p = tables.find((p) => p.id === c.ref && c.kind === "Reference");
       return generator(
@@ -372,8 +541,6 @@ export function generate(tables: Tables, seed: number) {
         p?.columns[0].name,
       );
     });
-    const calculations = formulas(t);
-    const names = new Map(t.columns.map((c) => [c.id, c.name]));
     data[t.name] = Array.from({ length: t.count }, (_, i) => {
       const row: Record<string, Value> = Object.fromEntries(
         t.columns.map((c, j) => [
@@ -381,6 +548,18 @@ export function generate(tables: Tables, seed: number) {
           c.kind === "Computed" || c.target ? null : shape(c, gens[j](i)),
         ]),
       );
+      return row;
+    });
+    // Dates depend on the final parent assignment, regardless of column order.
+    for (const apply of rules.references) apply();
+    for (const apply of rules.dates) apply();
+  }
+  for (const apply of totals) apply();
+  for (const t of tables) {
+    const calculations = formulas(t);
+    const names = new Map(t.columns.map((c) => [c.id, c.name]));
+    if (!calculations.length) continue;
+    for (const row of data[t.name]) {
       for (const c of calculations) {
         const a = row[names.get(c.left!)!],
           b = row[names.get(c.right!)!];
@@ -405,8 +584,7 @@ export function generate(tables: Tables, seed: number) {
         );
         row[c.name] = Number(n.toFixed(c.precision ?? 2));
       }
-      return row;
-    });
+    }
   }
   resolveRelations(tables, data, r);
   return data;

@@ -49,6 +49,14 @@ Set **customers** to 3 rows, **orders** to 5 rows, and **Generation seed** to `4
 
 The playground works without an account. Saving projects, collaborating, and using project keys require a verified account. Generation history stores the schema version and seed so the rows can be recreated.
 
+### Relational fixtures
+
+In the E-commerce playground, orders start on or after customer signup. Each order has at least one item. Its total is the sum of each item's quantity multiplied by the linked product price. For date-only orders, the first eligible day starts at or after the signup timestamp.
+
+Use the column inspector to switch off the date rule on `orders.placed_at` or the calculation on `orders.total`. Set **Minimum per parent** on `order_items.order_id` to zero to allow empty orders. A minimum of two for 250 orders requires at least 500 items. FixtureForge reports an error if there are too few rows. It keeps your requested row counts.
+
+Existing saved schemas keep their original rules. The Storefront template also uses the signup date and minimum item rules.
+
 ## Run locally
 
 Use Node.js 24, npm, and a running PostgreSQL instance. Create an empty database named `fixtureforge` or use another dedicated development database. The client and server have separate npm scripts.
