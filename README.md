@@ -1,10 +1,21 @@
 # FixtureForge
 
-Generate repeatable test data for related tables. FixtureForge creates parent rows first, then uses their keys in child rows so every order points to a customer that exists.
+Generate repeatable test data from a SQL or Prisma schema. Every order points to a customer that exists.
 
-**[Try the live playground](https://getfixtureforge.vercel.app/)** · [Run locally](#run-locally) · [API guide](server/README.md) · [Postman collection](server/FixtureForge.postman_collection.json)
+[Live playground](https://getfixtureforge.vercel.app/) · [API guide](server/README.md) · [Run locally](#run-locally) · [Postman collection](server/FixtureForge.postman_collection.json)
 
-![FixtureForge's visual editor showing customers, orders, products and order items linked by foreign keys](client/docs/schema-editor.jpg)
+![The schema editor connects customers, orders, products and order items](client/docs/schema-editor.jpg)
+
+## How it works
+
+```mermaid
+flowchart LR
+  A[Import schema] --> B[Resolve dependencies] --> C[Generate rows] --> D[Export data]
+```
+
+**Why generate customers first?** Each order needs a valid `customer_id`. The [generation engine](server/src/engine.ts) creates customers first, then picks from their IDs when it generates orders. If a circular reference prevents that ordering, the engine reports the cycle.
+
+**Repeat a test run.** Keep the schema order, seed and engine version the same. Moving a table on the canvas leaves the generated values unchanged.
 
 ## Try a two-table example
 
@@ -24,8 +35,6 @@ CREATE TABLE orders (
 ```
 
 Set **customers** to 3 rows, **orders** to 5 rows, and **Generation seed** to `42`. Select **Generate data** and compare the two tables. Every `orders.customer_id` matches a `customers.id`, and the same customer can place multiple orders.
-
-Keep the same ordered schema, seed, and engine version to reproduce a dataset. Change the seed to exercise different cases. Moving a table on the canvas leaves the generated values unchanged.
 
 ## What you can do
 
